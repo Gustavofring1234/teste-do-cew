@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "projeto": "crash-twinsanity",
+  "analisado_em": "2026-11-21T22:46:57Z",
+  "numeros": {
+    "arquivos_no_alvo": 785,
+    "assets_publicados": 33661,
+    "formatos_sem_conversor": 0,
+    "formatos_sem_conversor_alta": 0,
+    "unidades_de_codigo": 6288,
+    "unidades_alta": 0,
+    "unidades_alta_traduzidas": 0,
+    "unidades_alta_testadas": 0,
+    "cenas": 129,
+    "elementos_de_cena": 9787,
+    "inimigos_npcs": 1197,
+    "assets_usados_nos_testes_pct": 0,
+    "marco_atingido": "abre",
+    "linguagem_destino": "javascript"
+  },
+  "limites_web": [],
+  "tamanho_estimado": "grande",
+  "proposta": {
+    "descricao": "primeira fase jogavel (boiler-boiler_1): abre, navegacao, acao_principal",
+    "marcos": [
+      "abre",
+      "navegacao",
+      "acao_principal"
+    ],
+    "motivos": [
+      "0 unidades de codigo de prioridade alta (0 ja traduzidas)",
+      "0 formatos de prioridade alta ainda sem conversor ou decisao",
+      "tamanho estimado: grande",
+      "jogo grande: semanas de trabalho; comece por uma fase e o laco central"
+    ]
+  },
+  "decisao": {
+    "descricao": "primeira fase jogavel: Earth/Hub/Beach (abre, Crash anda, pula/gira)",
+    "marcos": [
+      "abre",
+      "navegacao",
+      "acao_principal"
+    ],
+    "em": "2026-11-21T22:46:57Z",
+    "nota": "a pessoa corrigiu em 2026-11-21: a primeira fase do jogo e Levels/Earth/Hub/beach.rm2 (antes: boiler_1)"
+  }
+}

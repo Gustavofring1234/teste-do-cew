@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "tipo": "comando",
+  "descricao": "Converte sony.ps2.pss em WebM VP9 + Opus: video MPEG-2 pelo ffmpeg; audio ADS extraido do stream privado 0xBD (ferramentas/pss_to_webm.py).",
+  "formatos_entrada": [
+    "sony.ps2.pss"
+  ],
+  "destino": "webm",
+  "papel": "conversor",
+  "versao": "1.0",
+  "ferramenta": {
+    "nome": "ffmpeg",
+    "verificar": [
+      "ffmpeg",
+      "-version"
+    ]
+  },
+  "comando": [
+    "{python}",
+    "{projeto}/conversores/sony/ferramentas/pss_to_webm.py",
+    "{entrada}",
+    "{saida_arquivo:video.webm}"
+  ],
+  "tempo_limite_s": 600,
+  "codigos_ok": [
+    0
+  ],
+  "saidas": [
+    {
+      "padrao": "*.webm",
+      "tipo": "video",
+      "formato": "webm",
+      "obrigatoria": true
+    }
+  ]
+}

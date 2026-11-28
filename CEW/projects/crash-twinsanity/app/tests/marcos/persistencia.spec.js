@@ -1,0 +1,18 @@
+import { test, expect } from '@playwright/test';
+import { observar, abrir, estado, concluir } from '../cew_helpers.js';
+
+// Marco "persistencia": Dados criados continuam la depois de recarregar a pagina.
+// PENDENTE: troque test.fixme por test quando o jogo/app implementar este marco.
+// Exemplo (adapte ao que o app expoe em window.__CEW_ESTADO):
+//   const antes = await estado(page);
+//   await page.keyboard.down('ArrowRight'); await page.waitForTimeout(400); await page.keyboard.up('ArrowRight');
+//   const depois = await estado(page);
+//   expect(depois.jogador.x).toBeGreaterThan(antes.jogador.x);
+test.fixme('marco persistencia', async ({ page }) => {
+  const obs = observar(page);
+  await abrir(page, '/');
+  const e = await estado(page);
+  concluir(obs, 'marco-persistencia');
+  expect(obs.erros, obs.erros.join('\n')).toEqual([]);
+  expect(e).toBeTruthy();
+});

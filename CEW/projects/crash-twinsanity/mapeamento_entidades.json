@@ -1,0 +1,1387 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "usar_heuristica": true,
+  "categoria_padrao": "outro",
+  "regras": [
+    {
+      "quando": {
+        "tipo_original": "*CUTSCENE*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*DIRECTOR*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*MANAGER*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*CONTROLLER*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*RELAY*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "LOGIC_*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "UTIL_*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "MAP_ANY_*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "FORCEVOLUME*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*TRIGGER*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "ACTIVATEDCOLLISION*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "SET_PLAYERMODE*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "LOCAL_DISMISSER"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*PROXY*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "GENERIC_FMV_PLAYER"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "CORTEX_CONSTRAINT"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "VICE_VERSA_REVERSER_DEVICE"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "FADE_OUT_GUY"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*_WARP"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*HOUSEKEEPING*"
+      },
+      "categoria": "gatilho",
+      "nota": "logica/roteiro (diretores de cutscene, gerentes, reles, volumes)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SOUND*"
+      },
+      "categoria": "som",
+      "nota": "emissores de som/ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "DJ"
+      },
+      "categoria": "som",
+      "nota": "emissores de som/ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "DJ_*"
+      },
+      "categoria": "som",
+      "nota": "emissores de som/ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "*AMBIEN*"
+      },
+      "categoria": "som",
+      "nota": "emissores de som/ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "*AMIENT*"
+      },
+      "categoria": "som",
+      "nota": "emissores de som/ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "SOUNDMAN*"
+      },
+      "categoria": "som",
+      "nota": "emissores de som/ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "*_AUDIO"
+      },
+      "categoria": "som",
+      "nota": "emissores de som/ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "*CHECKPOINT*"
+      },
+      "categoria": "spawn",
+      "nota": "checkpoints"
+    },
+    {
+      "quando": {
+        "tipo_original": "CRASH"
+      },
+      "categoria": "jogador",
+      "nota": "personagens jogaveis (posicao inicial)"
+    },
+    {
+      "quando": {
+        "tipo_original": "CORTEX"
+      },
+      "categoria": "jogador",
+      "nota": "personagens jogaveis (posicao inicial)"
+    },
+    {
+      "quando": {
+        "tipo_original": "DUMMY_FRONTEND_CHARACTER"
+      },
+      "categoria": "jogador",
+      "nota": "personagens jogaveis (posicao inicial)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*CRATE*"
+      },
+      "categoria": "item",
+      "nota": "caixas (quebraveis/explosivas)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*CRATENINA"
+      },
+      "categoria": "item",
+      "nota": "caixas (quebraveis/explosivas)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*CRATECORTEX"
+      },
+      "categoria": "item",
+      "nota": "caixas (quebraveis/explosivas)"
+    },
+    {
+      "quando": {
+        "tipo_original": "*WUMPA_TREE*"
+      },
+      "categoria": "vegetacao",
+      "nota": "vegetacao"
+    },
+    {
+      "quando": {
+        "tipo_original": "*GRASS*"
+      },
+      "categoria": "vegetacao",
+      "nota": "vegetacao"
+    },
+    {
+      "quando": {
+        "tipo_original": "PIRANHAPLANT_DECOR"
+      },
+      "categoria": "vegetacao",
+      "nota": "vegetacao"
+    },
+    {
+      "quando": {
+        "tipo_original": "*WUMPA*"
+      },
+      "categoria": "item",
+      "nota": "coletaveis"
+    },
+    {
+      "quando": {
+        "tipo_original": "GEM_*"
+      },
+      "categoria": "item",
+      "nota": "coletaveis"
+    },
+    {
+      "quando": {
+        "tipo_original": "*POWER_CRYSTAL*"
+      },
+      "categoria": "item",
+      "nota": "coletaveis"
+    },
+    {
+      "quando": {
+        "tipo_original": "CRYSTAL"
+      },
+      "categoria": "item",
+      "nota": "coletaveis"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BOAT*"
+      },
+      "categoria": "veiculo",
+      "nota": "veiculos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*CAR"
+      },
+      "categoria": "veiculo",
+      "nota": "veiculos"
+    },
+    {
+      "quando": {
+        "tipo_original": "ROOFTOP_BUS"
+      },
+      "categoria": "veiculo",
+      "nota": "veiculos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BLIMP*"
+      },
+      "categoria": "veiculo",
+      "nota": "veiculos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*AIRSHIP*"
+      },
+      "categoria": "veiculo",
+      "nota": "veiculos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SHUTTLE*"
+      },
+      "categoria": "veiculo",
+      "nota": "veiculos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*HOVERBOARD*"
+      },
+      "categoria": "veiculo",
+      "nota": "veiculos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SLEDGE*"
+      },
+      "categoria": "veiculo",
+      "nota": "veiculos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*TRANSPORT*"
+      },
+      "categoria": "veiculo",
+      "nota": "veiculos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*DOOR*"
+      },
+      "categoria": "porta",
+      "nota": "portas e barreiras"
+    },
+    {
+      "quando": {
+        "tipo_original": "*GATE*"
+      },
+      "categoria": "porta",
+      "nota": "portas e barreiras"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BARRIER*"
+      },
+      "categoria": "porta",
+      "nota": "portas e barreiras"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BLOCKER*"
+      },
+      "categoria": "porta",
+      "nota": "portas e barreiras"
+    },
+    {
+      "quando": {
+        "tipo_original": "*PLAT*"
+      },
+      "categoria": "plataforma",
+      "nota": "plataformas, elevadores, pontes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*LIFT*"
+      },
+      "categoria": "plataforma",
+      "nota": "plataformas, elevadores, pontes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BRIDGE*"
+      },
+      "categoria": "plataforma",
+      "nota": "plataformas, elevadores, pontes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*STAIRCASE*"
+      },
+      "categoria": "plataforma",
+      "nota": "plataformas, elevadores, pontes"
+    },
+    {
+      "quando": {
+        "tipo_original": "ICE_FLOE"
+      },
+      "categoria": "plataforma",
+      "nota": "plataformas, elevadores, pontes"
+    },
+    {
+      "quando": {
+        "tipo_original": "ICERAMP"
+      },
+      "categoria": "plataforma",
+      "nota": "plataformas, elevadores, pontes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*MAM_FLOOR*"
+      },
+      "categoria": "plataforma",
+      "nota": "plataformas, elevadores, pontes"
+    },
+    {
+      "quando": {
+        "tipo_original": "SEAPILLAR"
+      },
+      "categoria": "plataforma",
+      "nota": "plataformas, elevadores, pontes"
+    },
+    {
+      "quando": {
+        "tipo_original": "ICEHUB_TRANSPORT_CHUNK"
+      },
+      "categoria": "plataforma",
+      "nota": "plataformas, elevadores, pontes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SWITCH*"
+      },
+      "categoria": "gatilho",
+      "nota": "interruptores e sensores"
+    },
+    {
+      "quando": {
+        "tipo_original": "*LEVER*"
+      },
+      "categoria": "gatilho",
+      "nota": "interruptores e sensores"
+    },
+    {
+      "quando": {
+        "tipo_original": "*PRESSURE_PAD*"
+      },
+      "categoria": "gatilho",
+      "nota": "interruptores e sensores"
+    },
+    {
+      "quando": {
+        "tipo_original": "*VALVE*"
+      },
+      "categoria": "gatilho",
+      "nota": "interruptores e sensores"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BUTTON*"
+      },
+      "categoria": "gatilho",
+      "nota": "interruptores e sensores"
+    },
+    {
+      "quando": {
+        "tipo_original": "*FUSE*"
+      },
+      "categoria": "gatilho",
+      "nota": "interruptores e sensores"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BELL*"
+      },
+      "categoria": "gatilho",
+      "nota": "interruptores e sensores"
+    },
+    {
+      "quando": {
+        "tipo_original": "*DETONATOR*"
+      },
+      "categoria": "gatilho",
+      "nota": "interruptores e sensores"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SPAWNER*"
+      },
+      "categoria": "gatilho",
+      "nota": "geradores de criaturas"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SUMMONER*"
+      },
+      "categoria": "gatilho",
+      "nota": "geradores de criaturas"
+    },
+    {
+      "quando": {
+        "tipo_original": "*HAZARD*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "ICICLE"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "ICETEROID"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*LASER*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*ELECTRIC*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*NITRO_GAS*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*NITRO_JET*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BUZZSAW*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SPIKE*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SPIKY*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "MANTRAP"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*MINE*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BOMB*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*MISSILE*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*CANNON*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*ROCKETLAUNCHER*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*FLAME*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*STEAM_VENT*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SPARK*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "BLADE_POST"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*FALLING_LOG*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SWINGING_LOG*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BEETLE_PROJECTILE*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SWARM*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "SINGLE_BEE"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BEEHIVE*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*FAN_BLADE*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*TURBINE*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*ROTOR*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*NITROPLAT*"
+      },
+      "categoria": "inimigo",
+      "nota": "perigos do cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "DRONE_*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*ZOMBOT*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*TRIBESMAN*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "GLOBAL_RAT_*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*PIRATE*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "ROCKET_PENGUIN"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "PENGUIN"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*WORM*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*COCKROACH*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*ROACH*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "SCHOOL_KID_HERD"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "SCHOOL_DOG"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "SCHOOL_JANITOR"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*GARGOYLE*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "ROOFTOP_RAVEN"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "GLOBAL_SKUNK"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*WILDBOAR*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "WALRUS"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BOSS*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "N_TROPY"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "N_BRIO*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "MECHABANDICOOT"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "UKA_ICE_MONSTER*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "NGIN"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "CROWNGIN"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "EVIL_CRASH_SKATER"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "DOCAMOK_BEAR"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*CRAB*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "GLOBAL_BEETLE*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*ANTDRILL*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "TIKI_MON"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*CAMERABOT*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "CORTEX_CREATURE"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "NINA_CREATURE"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "COCO_CREATURE"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*_MONSTER*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "PIRANHAPLANT"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*EVILCRASH*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*FROGENSTEIN*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SPELLER*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*MONKEY*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BAT_*"
+      },
+      "categoria": "inimigo",
+      "nota": "inimigos e chefes"
+    },
+    {
+      "quando": {
+        "tipo_original": "NINA"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "NINA_HEAD"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "COCO*"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "PAPU"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "SPYRO"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "MAMBERLY"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "EARTH_EMU_FARMER"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "CUTSCENE_*"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "GLOBAL_BUTTERFLY*"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "GLOBAL_SEAGULL"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "GLOBAL_CHICKEN"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "BIRDCLUMP"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "GLOBAL_PIG*"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "*FISHFOUNTAIN*"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "CORTEX_TRAINING_FAKE_*"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "FAKE_CORTEX*"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "AKU*"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "DINGODILE*"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "*PSYCHETRON_COCO*"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "MAM_OBJECT"
+      },
+      "categoria": "npc",
+      "nota": "personagens e fauna ambiente"
+    },
+    {
+      "quando": {
+        "tipo_original": "SCHOOL_DESK"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "BOOKCASE*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "GLOBAL_BARREL"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "ROOFTOP_CHIMNEY"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "ROOFTOP_GROUNDBLOCK*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "PROP_*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*_PROP"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "LEVEL_DOODAD"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "BEACH_BALL"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "GLOBAL_HAYBALE"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*WEATHER_VANE*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "SCHOOL_MONITOR"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*MAGNET*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*PIPE*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*GLASS_PANEL*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*PISTON*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BUBBLEMAKER*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*NET*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*VAT*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*PSYCHOTRON*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*TOTEM*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*IDOL*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*VIBE*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*COG*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*WHEEL*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*DRILL*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*GIRDER*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*MONKEY_ROCK*"
+      },
+      "categoria": "decoracao",
+      "nota": "objetos de cenario"
+    },
+    {
+      "quando": {
+        "tipo_original": "*EMITTER*"
+      },
+      "categoria": "efeito",
+      "nota": "efeitos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SHIMMER*"
+      },
+      "categoria": "efeito",
+      "nota": "efeitos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*SNOWBALL*"
+      },
+      "categoria": "efeito",
+      "nota": "efeitos"
+    },
+    {
+      "quando": {
+        "tipo_original": "*BEAM*"
+      },
+      "categoria": "efeito",
+      "nota": "efeitos"
+    }
+  ]
+}

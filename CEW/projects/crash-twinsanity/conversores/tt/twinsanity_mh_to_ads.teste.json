@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "conversor": "projeto:conversores/tt/twinsanity_mh_to_ads.py",
+  "tipo": "python",
+  "hash_codigo": "7eb5025f50f5240329b35f84f844fd14588b21ce17bbdfa09835ff44b40cb131",
+  "testado_em": "2026-11-21T14:00:37Z",
+  "aprovado": true,
+  "formatos_entrada": [
+    "tt.twinsanity.mh"
+  ],
+  "amostras": [
+    {
+      "caminho": "/tmp/twinsanity/iso/CRASH6/AMERICAN.MH",
+      "sha256": "7517e3f9b551e156996ea55e70c8d21d51d149d7acc7cd898f8b8c6062f7f914",
+      "origem": "real",
+      "ok": true,
+      "saidas": 69,
+      "erro": null,
+      "tempo_s": 1.396
+    },
+    {
+      "caminho": "/tmp/twinsanity/iso/CRASH6/MUSIC.MH",
+      "sha256": "b979171c1ae105d1bd19e1dfd624c625acbf4b57b3c3df2f2445b51cfa1176a0",
+      "origem": "real",
+      "ok": true,
+      "saidas": 65,
+      "erro": null,
+      "tempo_s": 2.364
+    },
+    {
+      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/conversores/tt/amostras/DEMO.MH",
+      "sha256": "5d0b4a75d2c53b7ccca3955b7745533075c830fc5453524f2f25d46e8106bfe4",
+      "origem": "sintetica",
+      "ok": true,
+      "saidas": 2,
+      "erro": null,
+      "tempo_s": 1.036
+    }
+  ],
+  "verificacoes": [
+    {
+      "id": "executa",
+      "aprovado": true,
+      "detalhes": "3/3 amostras convertidas"
+    },
+    {
+      "id": "esquema",
+      "aprovado": true,
+      "detalhes": "resultado valido em schemas/conversor_resultado.schema.json"
+    },
+    {
+      "id": "determinismo",
+      "aprovado": true,
+      "detalhes": "mesmos SHA-256 em duas execucoes"
+    },
+    {
+      "id": "robustez",
+      "aprovado": true,
+      "detalhes": "arquivos truncados/corrompidos terminam com erro de formato limpo"
+    },
+    {
+      "id": "dry_run",
+      "aprovado": true,
+      "detalhes": "dry-run nao grava nada"
+    },
+    {
+      "id": "ajuda",
+      "aprovado": true,
+      "detalhes": "--help mostra --dry-run"
+    },
+    {
+      "id": "tempo_memoria",
+      "aprovado": true,
+      "detalhes": "dentro de 120 s e 2048 MB"
+    }
+  ]
+}

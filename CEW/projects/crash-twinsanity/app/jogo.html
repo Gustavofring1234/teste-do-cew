@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <link rel="icon" href="data:,">
+  <title>Twinsanity - Beach (CEW, Three.js)</title>
+  <style>
+    :root { --texto: #f3f4f6; --fraco: #c7cbd3; --destaque: #f08a24; }
+    html, body { margin: 0; height: 100%; background: #0d0f13; color: var(--texto); font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+    #cena { position: fixed; inset: 0; }
+    #cena canvas { display: block; touch-action: none; }
+    #hud { position: fixed; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; gap: 12px; pointer-events: none; text-shadow: 0 1px 2px #000; }
+    #hud .bloco { background: rgba(0,0,0,.45); padding: 6px 10px; border-radius: 8px; }
+    #status { color: var(--fraco); font-size: 12px; }
+    #aviso { position: fixed; bottom: 10px; left: 12px; right: 12px; text-align: center; color: var(--fraco); font-size: 12px; text-shadow: 0 1px 2px #000; pointer-events: none; }
+    #toque { position: fixed; bottom: 34px; left: 0; right: 0; display: none; justify-content: space-between; padding: 0 16px; pointer-events: none; }
+    #toque .grupo { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 56px); gap: 6px; pointer-events: auto; }
+    #toque button { width: 56px; height: 56px; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); background: rgba(0,0,0,.35); color: #fff; font: 600 18px system-ui; touch-action: none; }
+    #toque .acoes { display: flex; gap: 10px; align-items: flex-end; pointer-events: auto; }
+    @media (pointer: coarse) { #toque { display: flex; } }
+    a { color: var(--destaque); pointer-events: auto; }
+  </style>
+</head>
+<body>
+  <div id="cena"></div>
+  <div id="hud">
+    <div class="bloco"><strong>Beach</strong> <span id="status">carregando…</span></div>
+    <div class="bloco">Caixas/frutas: <span id="pontos">0</span> · <span id="estadoJogador">-</span></div>
+  </div>
+  <div id="toque">
+    <div class="grupo">
+      <span></span><button data-acao="cima">▲</button><span></span>
+      <button data-acao="esquerda">◀</button><button data-acao="baixo">▼</button><button data-acao="direita">▶</button>
+    </div>
+    <div class="acoes"><button data-acao="acao">■</button><button data-acao="pular">✕</button></div>
+  </div>
+  <div id="aviso">Setas/WASD andam · Espaço pula · X gira · Crash e criaturas ainda sem animação (pose de ligação); caixas e frutas ainda são marcadores · <a href="./index.html">visualizador de assets</a></div>
+  <script type="module" src="./src/jogo.js"></script>
+</body>
+</html>

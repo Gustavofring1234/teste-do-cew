@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "conversor": "projeto:conversores/sony/ps2_ads_to_ogg.json",
+  "tipo": "comando",
+  "hash_codigo": "8544ab329f7c53ea107d3ea04edefcf830afdda620435c3f34cf1af97712b872",
+  "testado_em": "2026-11-21T14:00:40Z",
+  "aprovado": true,
+  "formatos_entrada": [
+    "sony.ps2.ads"
+  ],
+  "amostras": [
+    {
+      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/conversores/sony/amostras/ps2_ads_to_ogg/teste.ads",
+      "sha256": "ef8246a3c3f591b0cdb0e34436071039c8133676bd465b39c9b627c3dc425a1d",
+      "origem": "sintetica",
+      "ok": true,
+      "saidas": 1,
+      "erro": null,
+      "tempo_s": 0.151
+    }
+  ],
+  "verificacoes": [
+    {
+      "id": "executa",
+      "aprovado": true,
+      "detalhes": "1/1 amostras convertidas"
+    },
+    {
+      "id": "esquema",
+      "aprovado": true,
+      "detalhes": "resultado valido em schemas/conversor_resultado.schema.json"
+    },
+    {
+      "id": "determinismo",
+      "aprovado": true,
+      "detalhes": "mesmos SHA-256 em duas execucoes"
+    },
+    {
+      "id": "robustez",
+      "aprovado": true,
+      "detalhes": "arquivos truncados/corrompidos terminam com erro de formato limpo"
+    },
+    {
+      "id": "dry_run",
+      "aprovado": true,
+      "detalhes": "dry-run nao grava nada"
+    },
+    {
+      "id": "ajuda",
+      "aprovado": true,
+      "detalhes": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers"
+    },
+    {
+      "id": "tempo_memoria",
+      "aprovado": true,
+      "detalhes": "dentro de 120 s e 2048 MB"
+    }
+  ]
+}

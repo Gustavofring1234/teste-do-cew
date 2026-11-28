@@ -1,0 +1,148 @@
+"""tt.twinsanity.rm2 -> dados/objetos/<fase>.json: vinculo objeto da fase -> OGI -> modelo 3D (skin ou rigido).
+
+Conversor do projeto crash-twinsanity (skill 04/08), escrito pelo agente em 2026-11-21.
+
+Estrutura (little-endian), conferida em Levels/Earth/Hub/beach.rm2 e Startup/Default.rm2:
+  secao 10/0 (objetos): item = u32 flags1, u32 flags2, u32 ?, u32 n_nome, nome, u32 n_slots, n_slots x u32,
+    depois listas [u32 n][n x u16]; a PRIMEIRA lista sao os ids de OGI (65535 = vazio). Ex.: act_CRASH tem
+    104 entradas comecando pelo OGI 0; act_EARTH_WORM9 -> OGI 272; act_GLOBAL_CRAB -> OGI 40.
+  secao 10/3 (OGI, "object graphics info"): referencias u32 a ids de skin (graficos/4) e de modelo rigido
+    (graficos/3). Ex.: OGI 0 -> skin 2fcaa8ac (Crash); OGI 272 -> skin 00288c6b (minhoca).
+    OGIs de 632 bytes do Default.rm2 (caixas, fruta) NAO tem referencia de modelo: so caixa delimitadora,
+    uma junta e malha de colisao; o modelo visivel delas vem de outra tabela (ainda nao decodificada).
+  Objetos globais (id presente no Default.rm2 mas ausente na fase) usam os OGIs/graficos do Default.rm2.
+  O id do asset no manifesto: assets/modelos/<arquivo>-[skin_]<id hex>-<hash>.glb (id = id do modelo).
+
+Limites: partes rigidas de um OGI com varias juntas saem sem a transformacao da junta (posicao relativa
+ainda nao decodificada); skins saem na pose de ligacao (sem esqueleto/animacao).
+Uso: python twinsanity_objetos_modelos.py <fase.rm2> <Default.rm2> <asset_manifest.json> <saida.json>
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import struct
+import sys
+from pathlib import Path
+
+VAZIO = 0xFFFF
+
+
+def secoes(b: bytes) -> dict[int, bytes]:
+    _, n, _ = struct.unpack_from("<III", b, 0)
+    out = {}
+    for i in range(n):
+        o, t, ident = struct.unpack_from("<III", b, 12 + i * 12)
+        out[ident] = b[o:o + t]
+    return out
+
+
+def ids(b: bytes) -> set[int]:
+    return set(secoes(b)) if len(b) > 12 else set()
+
+
+def ler_objetos(cod: dict[int, bytes]) -> dict[int, dict]:
+    saida = {}
+    for oid, x in secoes(cod[0]).items():
+        n = struct.unpack_from("<I", x, 12)[0]
+        if not 0 < n < 256:
+            continue
+        nome = x[16:16 + n].decode("latin-1")
+        p = 16 + n
+        ns = struct.unpack_from("<I", x, p)[0]
+        p += 4 + ns * 4
+        if ns > 256 or p + 4 > len(x):
+            continue
+        k = struct.unpack_from("<I", x, p)[0]
+        if k > 512 or p + 4 + 2 * k > len(x):
+            continue
+        ogis = [struct.unpack_from("<H", x, p + 4 + 2 * i)[0] for i in range(k)]
+        saida[oid] = {"nome": nome, "ogis": ogis}
+    return saida
+
+
+def ler_ogis(cod: dict[int, bytes], graf: dict[int, bytes]) -> dict[int, list[tuple[str, int]]]:
+    rig, skins = ids(graf.get(3, b"")), ids(graf.get(4, b""))
+    saida = {}
+    for gid, x in secoes(cod[3]).items():
+        refs = []
+        for o in range(0, len(x) - 3, 4):
+            u = struct.unpack_from("<I", x, o)[0]
+            if u in skins:
+                refs.append(("skin", u))
+            elif u in rig:
+                refs.append(("rigido", u))
+        saida[gid] = refs
+    return saida
+
+
+def indice_assets(manifesto: dict, arquivo: str) -> dict[tuple[str, int], str]:
+    """(tipo, id do modelo) -> id do asset, para os modelos vindos de um .rm2."""
+    saida = {}
+    for a in manifesto["assets"]:
+        if a.get("tipo") != "modelo" or not a.get("origem", {}).get("caminho", "").lower().endswith(arquivo.lower()):
+            continue
+        m = re.match(r"assets/modelos/[^/]+?-(skin_)?([0-9a-f]{8})-[0-9a-f]+\.glb$", a["caminho_web"])
+        if m:
+            saida[("skin" if m.group(1) else "rigido", int(m.group(2), 16))] = a["id"]
+    return saida
+
+
+def vincular(fase: Path, default: Path, manifesto: dict) -> dict:
+    fonte = {}
+    for rotulo, arq in (("fase", fase), ("global", default)):
+        top = secoes(arq.read_bytes())
+        cod, graf = secoes(top[10]), secoes(top[11])
+        fonte[rotulo] = {"objetos": ler_objetos(cod), "ogis": ler_ogis(cod, graf),
+                         "assets": indice_assets(manifesto, "/".join(arq.parts[-3:]) if rotulo == "fase" else "Startup/Default.rm2")}
+    objetos = {}
+    for rotulo in ("global", "fase"):  # a definicao da fase tem prioridade sobre a global
+        for oid, o in fonte[rotulo]["objetos"].items():
+            objetos[oid] = (rotulo, o)
+    saida = {}
+    for oid, (rotulo, o) in sorted(objetos.items()):
+        f = fonte[rotulo]
+        escolhido, modelos, motivo = None, [], "sem OGI"
+        for g in o["ogis"]:
+            if g == VAZIO:
+                continue
+            refs = f["ogis"].get(g)
+            if refs is None:
+                motivo = f"OGI {g} ausente em {rotulo}"
+                continue
+            if not refs:
+                motivo = f"OGI {g} sem referencia de modelo (caixa/colisao)"
+                escolhido = escolhido if escolhido is not None else g
+                continue
+            escolhido, modelos = g, []
+            for tipo, mid in refs:
+                aid = f["assets"].get((tipo, mid))
+                modelos.append({"tipo": tipo, "modelo": f"{mid:08x}", "asset_id": aid})
+            motivo = None
+            break
+        saida[str(oid)] = {"nome": o["nome"], "origem": rotulo, "ogi": escolhido, "modelos": modelos,
+                           **({"pendente": motivo} if motivo else {})}
+    return saida
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 4:
+        print(__doc__)
+        return 2
+    fase, default, man, saida = map(Path, argv)
+    manifesto = json.loads(man.read_text(encoding="utf-8"))
+    objs = vincular(fase, default, manifesto)
+    doc = {"schema_version": "1.0", "gerado_por": "cew", "fase": fase.name,
+           "conversor": "projeto:conversores/tt/twinsanity_objetos_modelos.py",
+           "limites": "skins na pose de ligacao; partes rigidas sem transformacao de junta; OGIs sem modelo ficam pendentes",
+           "objetos": objs}
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    saida.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    com = sum(1 for o in objs.values() if any(m["asset_id"] for m in o["modelos"]))
+    print(f"{len(objs)} objetos; {com} com modelo no manifesto; {len(objs) - com} pendentes -> {saida}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Twinsanity - visualizador de assets (CEW, Three.js)</title>
+  <style>
+    :root { --fundo: #15171c; --painel: #1d2027; --linha: #2c3039; --texto: #e6e8ec; --fraco: #9aa1ad; --destaque: #f08a24; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto); font: 14px/1.4 system-ui, sans-serif; }
+    #app { display: grid; grid-template-columns: 300px 1fr; height: 100%; }
+    #lateral { background: var(--painel); border-right: 1px solid var(--linha); overflow: auto; padding: 12px; }
+    #lateral h1 { font-size: 16px; margin: 0 0 4px; }
+    #status { color: var(--fraco); font-size: 12px; margin-bottom: 10px; }
+    #busca { width: 100%; padding: 6px 8px; background: var(--fundo); color: var(--texto); border: 1px solid var(--linha); border-radius: 6px; margin-bottom: 10px; }
+    details { margin-bottom: 6px; }
+    summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+    .grupo { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--texto); padding: 3px 8px; border-radius: 4px; cursor: pointer; font: inherit; }
+    .grupo:hover { background: var(--linha); }
+    .grupo.ativo { background: var(--destaque); color: #111; }
+    .grupo small { color: var(--fraco); }
+    .grupo.ativo small { color: #222; }
+    #principal { position: relative; overflow: hidden; display: flex; flex-direction: column; }
+    #barra { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--linha); flex-wrap: wrap; min-height: 44px; }
+    #barra button { background: var(--painel); color: var(--texto); border: 1px solid var(--linha); border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; }
+    #barra button.ativo { border-color: var(--destaque); color: var(--destaque); }
+    #titulo { font-weight: 600; margin-right: auto; }
+    #cena { flex: 1; position: relative; min-height: 0; }
+    #cena canvas { display: block; }
+    #grade { flex: 1; overflow: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; align-content: start; }
+    #grade figure { margin: 0; background: var(--painel); border: 1px solid var(--linha); border-radius: 6px; padding: 6px; }
+    #grade img { width: 100%; aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; background: repeating-conic-gradient(#2a2d34 0 25%, #22252b 0 50%) 0 0/16px 16px; cursor: zoom-in; }
+    #grade figcaption { font-size: 11px; color: var(--fraco); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #grade.telas { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+    #lista { flex: 1; overflow: auto; padding: 12px; }
+    #lista .item { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--linha); }
+    #lista .item span { flex: 1; }
+    #lista video { max-width: 100%; max-height: 70vh; display: block; margin: 0 auto 12px; background: #000; }
+    #zoom { position: fixed; inset: 0; background: #000d; display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
+    #zoom img { max-width: 92vw; max-height: 92vh; image-rendering: pixelated; }
+    #info { position: absolute; left: 12px; bottom: 10px; color: var(--fraco); font-size: 12px; pointer-events: none; }
+    #legenda { position: absolute; right: 10px; top: 10px; background: #1d2027e6; border: 1px solid var(--linha); border-radius: 6px; padding: 6px 8px; font-size: 12px; max-height: calc(100% - 20px); overflow: auto; }
+    #legenda label { display: flex; gap: 6px; align-items: center; cursor: pointer; white-space: nowrap; }
+    #legenda i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    #ficha { position: absolute; left: 12px; top: 10px; background: #1d2027e6; border: 1px solid var(--linha); border-radius: 6px; padding: 6px 10px; font-size: 12px; max-width: min(420px, 70%); white-space: pre-wrap; word-break: break-all; }
+    .oculto { display: none !important; }
+    @media (max-width: 760px) { #app { grid-template-columns: 1fr; grid-template-rows: 40vh 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <aside id="lateral">
+      <h1>Crash Twinsanity — assets</h1>
+      <p style="margin:0 0 8px"><a href="./jogo.html" style="color:#f08a24;font-weight:600">▶ Jogar a fase Beach (Earth/Hub)</a></p>
+    <div id="status">carregando asset_manifest.json...</div>
+      <input id="busca" type="search" placeholder="filtrar grupos (ex.: beach, boss)">
+      <nav id="grupos"></nav>
+    </aside>
+    <main id="principal">
+      <div id="barra"><span id="titulo">Escolha um grupo a esquerda</span></div>
+      <div id="cena" class="oculto"><div id="info"></div><div id="legenda" class="oculto"></div><div id="ficha" class="oculto"></div></div>
+      <div id="grade" class="oculto"></div>
+      <div id="lista" class="oculto"></div>
+    </main>
+  </div>
+  <div id="zoom" class="oculto"><img alt=""></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

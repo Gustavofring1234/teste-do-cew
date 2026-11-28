@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "conversor": "projeto:conversores/sony/ps2_pss_to_webm.json",
+  "tipo": "comando",
+  "hash_codigo": "ad9aec8973503800b99a88144ef38b554329ed8a17cb14e17d133039abdbcb7d",
+  "testado_em": "2026-11-21T14:02:33Z",
+  "aprovado": true,
+  "formatos_entrada": [
+    "sony.ps2.pss"
+  ],
+  "amostras": [
+    {
+      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/conversores/sony/amostras/ps2_pss_to_webm/teste.pss",
+      "sha256": "ee2231344fc87fec114ebd909103b7e94c68d4bd6693f63eb5847da6740271cc",
+      "origem": "real",
+      "ok": true,
+      "saidas": 1,
+      "erro": null,
+      "tempo_s": 0.456
+    },
+    {
+      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/conversores/sony/amostras/ps2_pss_to_webm/teste.pss",
+      "sha256": "ee2231344fc87fec114ebd909103b7e94c68d4bd6693f63eb5847da6740271cc",
+      "origem": "sintetica",
+      "ok": true,
+      "saidas": 1,
+      "erro": null,
+      "tempo_s": 0.474
+    }
+  ],
+  "verificacoes": [
+    {
+      "id": "executa",
+      "aprovado": true,
+      "detalhes": "2/2 amostras convertidas"
+    },
+    {
+      "id": "esquema",
+      "aprovado": true,
+      "detalhes": "resultado valido em schemas/conversor_resultado.schema.json"
+    },
+    {
+      "id": "determinismo",
+      "aprovado": true,
+      "detalhes": "mesmos SHA-256 em duas execucoes"
+    },
+    {
+      "id": "robustez",
+      "aprovado": true,
+      "detalhes": "arquivos truncados/corrompidos terminam com erro de formato limpo"
+    },
+    {
+      "id": "dry_run",
+      "aprovado": true,
+      "detalhes": "dry-run nao grava nada"
+    },
+    {
+      "id": "ajuda",
+      "aprovado": true,
+      "detalhes": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers"
+    },
+    {
+      "id": "tempo_memoria",
+      "aprovado": true,
+      "detalhes": "dentro de 120 s e 2048 MB"
+    }
+  ]
+}

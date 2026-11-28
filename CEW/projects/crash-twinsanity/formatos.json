@@ -1,0 +1,430 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "observacoes": "Registro do projeto: completa ou substitui formats/registry.json.",
+  "formatos": [
+    {
+      "id": "tt.twinsanity.bh",
+      "empresa_ou_motor": "Traveller's Tales",
+      "extensoes": [
+        ".bh"
+      ],
+      "assinatura": {
+        "offset": 0,
+        "bytes_hex": "01050000",
+        "texto": null
+      },
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "little",
+      "tipo": "conteiner",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {
+        "conteiner": "pasta"
+      },
+      "ferramentas_conhecidas": [],
+      "conversor": "projeto:conversores/tt/twinsanity_bh_to_dir.py",
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "tentativas": 1
+    },
+    {
+      "id": "sony.ps2.pss",
+      "empresa_ou_motor": "Sony",
+      "extensoes": [
+        ".pss"
+      ],
+      "assinatura": {
+        "offset": 0,
+        "bytes_hex": "000001ba",
+        "texto": null
+      },
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "big",
+      "tipo": "video",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {
+        "video": "webm"
+      },
+      "ferramentas_conhecidas": [],
+      "conversor": "projeto:conversores/sony/ps2_pss_to_webm.json",
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "tentativas": 1
+    },
+    {
+      "id": "tt.twinsanity.bd",
+      "empresa_ou_motor": "Traveller's Tales",
+      "extensoes": [
+        ".bd"
+      ],
+      "assinatura": null,
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "desconhecida",
+      "tipo": "dados",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {},
+      "ferramentas_conhecidas": [],
+      "conversor": null,
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "decisao": {
+        "acao": "ignorar",
+        "motivo": "dados brutos do par BH/BD; extraidos pelo conversor de tt.twinsanity.bh",
+        "em": "2026-11-21T13:45:17Z",
+        "por": "agente"
+      }
+    },
+    {
+      "id": "tt.twinsanity.rm2",
+      "empresa_ou_motor": "Traveller's Tales",
+      "extensoes": [
+        ".rm2"
+      ],
+      "assinatura": {
+        "offset": 0,
+        "bytes_hex": "01000100",
+        "texto": null
+      },
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "little",
+      "tipo": "mapa",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {
+        "mapa": "glb"
+      },
+      "ferramentas_conhecidas": [],
+      "conversor": "projeto:conversores/tt/twinsanity_rm2_to_web.py",
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "tentativas": 1
+    },
+    {
+      "id": "tt.twinsanity.mh",
+      "empresa_ou_motor": "Traveller's Tales",
+      "extensoes": [
+        ".mh"
+      ],
+      "assinatura": null,
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "little",
+      "tipo": "conteiner",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {
+        "conteiner": "pasta"
+      },
+      "ferramentas_conhecidas": [],
+      "conversor": "projeto:conversores/tt/twinsanity_mh_to_ads.py",
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "tentativas": 0
+    },
+    {
+      "id": "tt.twinsanity.mb",
+      "empresa_ou_motor": "Traveller's Tales",
+      "extensoes": [
+        ".mb"
+      ],
+      "assinatura": null,
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "desconhecida",
+      "tipo": "dados",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {},
+      "ferramentas_conhecidas": [],
+      "conversor": null,
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "decisao": {
+        "acao": "ignorar",
+        "motivo": "dados brutos do par MH/MB; extraidos pelo conversor de tt.twinsanity.mh",
+        "em": "2026-11-21T14:00:24Z",
+        "por": "agente"
+      }
+    },
+    {
+      "id": "sony.ps2.ads",
+      "empresa_ou_motor": "Sony",
+      "extensoes": [
+        ".ads"
+      ],
+      "assinatura": {
+        "offset": 0,
+        "bytes_hex": "53536864",
+        "texto": "SShd"
+      },
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "little",
+      "tipo": "audio",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {
+        "audio": "ogg"
+      },
+      "ferramentas_conhecidas": [],
+      "conversor": "projeto:conversores/sony/ps2_ads_to_ogg.json",
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "tentativas": 0
+    },
+    {
+      "id": "tt.twinsanity.sm2",
+      "empresa_ou_motor": "Traveller's Tales",
+      "extensoes": [
+        ".sm2"
+      ],
+      "assinatura": {
+        "offset": 0,
+        "bytes_hex": "01000100",
+        "texto": null
+      },
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "little",
+      "tipo": "mapa",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {
+        "mapa": "glb"
+      },
+      "ferramentas_conhecidas": [],
+      "conversor": "projeto:conversores/tt/twinsanity_rm2_to_web.py",
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "tentativas": 0
+    },
+    {
+      "id": "tt.twinsanity.psm",
+      "empresa_ou_motor": "Traveller's Tales",
+      "extensoes": [
+        ".psm"
+      ],
+      "assinatura": null,
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "little",
+      "tipo": "textura",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {
+        "textura": "png"
+      },
+      "ferramentas_conhecidas": [],
+      "conversor": "projeto:conversores/tt/twinsanity_psm_to_png.py",
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "tentativas": 3
+    },
+    {
+      "id": "tt.twinsanity.psf",
+      "empresa_ou_motor": "desconhecida",
+      "extensoes": [
+        ".psf"
+      ],
+      "assinatura": null,
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "desconhecida",
+      "tipo": "dados",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {},
+      "ferramentas_conhecidas": [],
+      "conversor": null,
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "decisao": {
+        "acao": "ignorar",
+        "motivo": "fonte bitmap do jogo (2 arquivos); sem uso na web",
+        "em": "2026-11-21T14:18:00Z",
+        "por": "agente"
+      }
+    },
+    {
+      "id": "tt.twinsanity.ptc",
+      "empresa_ou_motor": "desconhecida",
+      "extensoes": [
+        ".ptc"
+      ],
+      "assinatura": null,
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "desconhecida",
+      "tipo": "dados",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {},
+      "ferramentas_conhecidas": [],
+      "conversor": null,
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "decisao": {
+        "acao": "ignorar",
+        "motivo": "parametros de particulas do motor; sem equivalente direto",
+        "em": "2026-11-21T14:18:01Z",
+        "por": "agente"
+      }
+    },
+    {
+      "id": "sony.ps2.icon",
+      "empresa_ou_motor": "desconhecida",
+      "extensoes": [
+        ".ico"
+      ],
+      "assinatura": null,
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "desconhecida",
+      "tipo": "dados",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {},
+      "ferramentas_conhecidas": [],
+      "conversor": null,
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "decisao": {
+        "acao": "ignorar",
+        "motivo": "icone 3D do cartao de memoria do PS2; sem uso na web",
+        "em": "2026-11-21T14:18:02Z",
+        "por": "agente"
+      }
+    },
+    {
+      "id": "sony.ps2.cnf",
+      "empresa_ou_motor": "desconhecida",
+      "extensoes": [
+        ".cnf"
+      ],
+      "assinatura": null,
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "desconhecida",
+      "tipo": "dados",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {},
+      "ferramentas_conhecidas": [],
+      "conversor": null,
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "decisao": {
+        "acao": "ignorar",
+        "motivo": "SYSTEM.CNF de boot do PS2",
+        "em": "2026-11-21T14:18:02Z",
+        "por": "agente"
+      }
+    },
+    {
+      "id": "sony.ps2.ioprp",
+      "empresa_ou_motor": "desconhecida",
+      "extensoes": [
+        ".img"
+      ],
+      "assinatura": null,
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "desconhecida",
+      "tipo": "dados",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {},
+      "ferramentas_conhecidas": [],
+      "conversor": null,
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "decisao": {
+        "acao": "ignorar",
+        "motivo": "imagem de modulos IOP do PS2 (codigo do console)",
+        "em": "2026-11-21T14:18:03Z",
+        "por": "agente"
+      }
+    },
+    {
+      "id": "tt.twinsanity.frontend",
+      "empresa_ou_motor": "Traveller's Tales",
+      "extensoes": [
+        ".bin"
+      ],
+      "assinatura": {
+        "offset": 0,
+        "bytes_hex": "01000100",
+        "texto": null
+      },
+      "verificador_estrutura": null,
+      "ordem_de_bytes": "desconhecida",
+      "tipo": "dados",
+      "contem": [],
+      "compressao_comum": [],
+      "destino_web": {},
+      "ferramentas_conhecidas": [],
+      "conversor": null,
+      "documentacao": [],
+      "confianca": "hipotese",
+      "verificacao": {
+        "estado": "a_verificar"
+      },
+      "observacoes": "registrado pelo agente no projeto",
+      "decisao": {
+        "acao": "ignorar",
+        "motivo": "Startup/Frontend.bin: dados do menu (mesma assinatura do rm2, estrutura diferente); sem asset visual identificado",
+        "em": "2026-11-21T14:45:03Z",
+        "por": "agente"
+      }
+    }
+  ]
+}

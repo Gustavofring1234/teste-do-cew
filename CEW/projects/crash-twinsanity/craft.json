@@ -1,0 +1,12 @@
+{
+  "version": 5,
+  "name": "crash-twinsanity",
+  "request": "Converter os recursos para a web com o CEW",
+  "target": {
+    "kind": "local",
+    "path": "/tmp/twinsanity/iso"
+  },
+  "created_ms": 1795266702049,
+  "updated_ms": 1795267466424,
+  "status": "new"
+}

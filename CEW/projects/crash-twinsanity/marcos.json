@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "projeto": "crash-twinsanity",
+  "modelo": "app",
+  "marcos": [
+    {
+      "id": "abre",
+      "titulo": "Abre com assets reais",
+      "criterio": "A tela inicial abre, carrega assets do manifesto e nao ha erros no console.",
+      "teste": "tests/marcos/abre.spec.js",
+      "obrigatorio": true,
+      "estado": "aprovado",
+      "detalhes": "aprovado",
+      "verificado_em": "2026-11-21T20:04:29Z"
+    },
+    {
+      "id": "navegacao",
+      "titulo": "Navegacao entre telas",
+      "criterio": "Clicar nos controles troca window.__CEW_ESTADO.tela para as telas esperadas.",
+      "teste": "tests/marcos/navegacao.spec.js",
+      "obrigatorio": true,
+      "estado": "pendente",
+      "detalhes": "pendente (test.fixme)",
+      "verificado_em": "2026-11-21T20:04:29Z"
+    },
+    {
+      "id": "acao_principal",
+      "titulo": "Acao principal",
+      "criterio": "A funcao central do app funciona e o resultado aparece no estado.",
+      "teste": "tests/marcos/acao_principal.spec.js",
+      "obrigatorio": true,
+      "estado": "pendente",
+      "detalhes": "pendente (test.fixme)",
+      "verificado_em": "2026-11-21T20:04:29Z"
+    },
+    {
+      "id": "persistencia",
+      "titulo": "Dados persistem",
+      "criterio": "Dados criados continuam la depois de recarregar a pagina.",
+      "teste": "tests/marcos/persistencia.spec.js",
+      "obrigatorio": false,
+      "estado": "pendente",
+      "detalhes": "pendente (test.fixme)",
+      "verificado_em": "2026-11-21T20:04:29Z"
+    },
+    {
+      "id": "desempenho",
+      "titulo": "Desempenho",
+      "criterio": "Interacoes respondem em menos de 100 ms no desktop e no celular.",
+      "teste": "tests/marcos/desempenho.spec.js",
+      "obrigatorio": false,
+      "estado": "pendente",
+      "detalhes": "pendente (test.fixme)",
+      "verificado_em": "2026-11-21T20:04:29Z"
+    }
+  ]
+}

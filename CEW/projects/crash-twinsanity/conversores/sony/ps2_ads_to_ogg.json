@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "tipo": "comando",
+  "descricao": "Converte sony.ps2.ads (SShd/SSbd, PS-ADPCM mono/estereo) em OGG Vorbis com ffmpeg (demuxer ads, codec adpcm_psx).",
+  "formatos_entrada": ["sony.ps2.ads"],
+  "destino": "ogg",
+  "papel": "conversor",
+  "versao": "1.0",
+  "ferramenta": {"nome": "ffmpeg", "verificar": ["ffmpeg", "-version"]},
+  "comando": ["ffmpeg", "-y", "-v", "error", "-f", "ads", "-i", "{entrada}", "-map", "0:a:0", "-c:a", "libvorbis", "-q:a", "5",
+              "-fflags", "+bitexact", "-flags:a", "+bitexact", "-map_metadata", "-1", "{saida_arquivo:audio.ogg}"],
+  "tempo_limite_s": 300,
+  "codigos_ok": [0],
+  "saidas": [{"padrao": "*.ogg", "tipo": "audio", "formato": "ogg", "obrigatoria": true}]
+}

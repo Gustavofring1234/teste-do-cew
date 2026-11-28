@@ -1,0 +1,22 @@
+{
+  "nome": "marco-navegacao",
+  "assets": [
+    "assets/cena-Cwlm_W-j.js",
+    "assets/jogo-8U-5upPT.js",
+    "assets/mapas/beach-cena-2fbedf60.glb",
+    "assets/modelos/beach-skin_00288c6b-1a6e51b2.glb",
+    "assets/modelos/beach-skin_24f18a41-b84cde60.glb",
+    "assets/modelos/beach-skin_2a0b7c9d-3961ffaa.glb",
+    "assets/modelos/beach-skin_2fcaa8ac-613c80b1.glb",
+    "assets/modelos/beach-skin_34ed2907-71447492.glb",
+    "assets/modelos/beach-skin_a15745f2-5c939395.glb",
+    "assets/modelos/beach-skin_c4df2c46-39860552.glb",
+    "assets/modelos/beach-skin_e57c5328-7f567267.glb",
+    "assets/modelos/default-skin_0846ef9d-1fbb2666.glb",
+    "assets/modelos/default-skin_c40f9a62-1c6bf08b.glb",
+    "dados/cenas/hub-beach-1f276377.json",
+    "dados/configuracoes.json",
+    "dados/controles.json",
+    "dados/objetos/beach.json"
+  ]
+}

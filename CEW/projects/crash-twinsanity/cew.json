@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "projeto": "crash-twinsanity",
+  "criado_em": "2026-11-21T13:11:41Z",
+  "craft_anything": {
+    "manifesto": "craft.json",
+    "pastas": [
+      "capture",
+      "app",
+      "checks",
+      "investigation.cany",
+      "inbox"
+    ],
+    "investigacao": "investigation.cany",
+    "modo": "deep"
+  },
+  "caminhos": {
+    "analise": "analise",
+    "especificacoes": "especificacoes",
+    "tarefas_gemini": "tarefas_gemini",
+    "rascunhos": "rascunhos",
+    "referencias": "referencias",
+    "extraido": "build/extraido",
+    "convertido": "build/convertido",
+    "web": "web",
+    "dados": "web/dados",
+    "logs_conversao": "build/logs",
+    "conversores": "conversores",
+    "estado": "estado.json",
+    "inventario": "inventario.json",
+    "plano": "plano_conversao.json",
+    "manifesto": "web/asset_manifest.json",
+    "motor": "recomendacao_motor.json",
+    "verificacao": "relatorio_verificacao.json",
+    "hipoteses": "analise/hipoteses.json",
+    "contexto": "analise/contexto.json",
+    "formatos": "formatos.json",
+    "marcos": "marcos.json",
+    "cobertura": "cobertura_conteudo.json"
+  }
+}

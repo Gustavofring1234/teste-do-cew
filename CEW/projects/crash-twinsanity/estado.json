@@ -1,0 +1,422 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "projeto": "crash-twinsanity",
+  "criado_em": "2026-11-21T13:11:41Z",
+  "atualizado_em": "2026-11-21T20:04:45Z",
+  "etapa_atual": "pronto",
+  "fase_craft_anything": "pronto",
+  "etapas": {
+    "ambiente": {
+      "estado": "concluida",
+      "criterio_saida": "reports/ambiente.json sem obrigatorios faltando e teste do Gemini ok",
+      "iniciada_em": "2026-11-21T13:23:31Z",
+      "concluida_em": "2026-11-21T13:23:32Z",
+      "mensagem": "ambiente conferido"
+    },
+    "alvo": {
+      "estado": "concluida",
+      "criterio_saida": "arquivo ou pasta alvo selecionado e acessivel",
+      "iniciada_em": "2026-11-21T13:24:26Z",
+      "concluida_em": "2026-11-21T13:24:26Z",
+      "mensagem": "alvo: /tmp/twinsanity/iso"
+    },
+    "inventario": {
+      "estado": "concluida",
+      "criterio_saida": "inventario.json valido e mapeado",
+      "iniciada_em": "2026-11-21T14:48:24Z",
+      "concluida_em": "2026-11-21T14:49:51Z",
+      "mensagem": "785 itens"
+    },
+    "engenharia": {
+      "estado": "concluida",
+      "criterio_saida": "especificacao com evidencia para cada formato que sera convertido",
+      "iniciada_em": "2026-11-21T13:25:00Z",
+      "concluida_em": "2026-11-21T13:25:00Z",
+      "mensagem": "1 hipoteses, 0 programas no Ghidra"
+    },
+    "conversao": {
+      "estado": "concluida",
+      "criterio_saida": "plano_conversao.json sem itens em erro e conversores com testes passando",
+      "iniciada_em": "2026-11-21T19:16:34Z",
+      "mensagem": "0 convertidos",
+      "concluida_em": "2026-11-21T19:35:40Z"
+    },
+    "motor": {
+      "estado": "concluida",
+      "criterio_saida": "motor escolhido e registrado em recomendacao_motor.json",
+      "iniciada_em": "2026-11-21T14:51:44Z",
+      "concluida_em": "2026-11-21T14:51:56Z",
+      "mensagem": "motor: threejs"
+    },
+    "reconstrucao": {
+      "estado": "concluida",
+      "criterio_saida": "projeto web gerado em app/ carregando asset_manifest.json",
+      "iniciada_em": "2026-11-21T14:52:05Z",
+      "concluida_em": "2026-11-21T14:52:05Z",
+      "mensagem": "app/ gerado (threejs)"
+    },
+    "verificacao": {
+      "estado": "concluida",
+      "criterio_saida": "relatorio_verificacao.json aprovado e build web validado",
+      "iniciada_em": "2026-11-21T19:52:20Z",
+      "mensagem": "verificacao aprovada",
+      "concluida_em": "2026-11-21T20:04:45Z"
+    },
+    "pronto": {
+      "estado": "concluida",
+      "criterio_saida": "tudo aprovado",
+      "iniciada_em": "2026-11-21T17:30:23Z",
+      "concluida_em": "2026-11-21T17:30:23Z",
+      "mensagem": "pronto"
+    }
+  },
+  "alvo": {
+    "caminho": "/tmp/twinsanity/iso",
+    "tipo": "pasta",
+    "selecionado_em": "2026-11-21T13:24:26Z"
+  },
+  "motor_escolhido": "threejs",
+  "historico": [
+    {
+      "ts": "2026-11-21T13:11:42Z",
+      "etapa": "ambiente",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:11:53Z",
+      "etapa": "ambiente",
+      "evento": "concluida: ambiente conferido (faltas ignoradas: rust, cargo, craft-anything-cli)"
+    },
+    {
+      "ts": "2026-11-21T13:11:53Z",
+      "etapa": "alvo",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:11:53Z",
+      "etapa": "alvo",
+      "evento": "concluida: alvo: /workspaces/codespaces-blank/Crash Twinsanity (USA) (v2.00).zip"
+    },
+    {
+      "ts": "2026-11-21T13:11:53Z",
+      "etapa": "inventario",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:12:11Z",
+      "etapa": "inventario",
+      "evento": "concluida: 1 itens"
+    },
+    {
+      "ts": "2026-11-21T13:14:44Z",
+      "etapa": "ambiente",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:14:48Z",
+      "etapa": "ambiente",
+      "evento": "concluida: ambiente conferido (faltas ignoradas: rust, cargo, craft-anything-cli)"
+    },
+    {
+      "ts": "2026-11-21T13:14:48Z",
+      "etapa": "alvo",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:14:48Z",
+      "etapa": "alvo",
+      "evento": "concluida: alvo: /tmp/twinsanity/iso"
+    },
+    {
+      "ts": "2026-11-21T13:14:48Z",
+      "etapa": "inventario",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:15:53Z",
+      "etapa": "inventario",
+      "evento": "concluida: 39 itens"
+    },
+    {
+      "ts": "2026-11-21T13:23:31Z",
+      "etapa": "ambiente",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:23:32Z",
+      "etapa": "ambiente",
+      "evento": "concluida: ambiente conferido"
+    },
+    {
+      "ts": "2026-11-21T13:24:26Z",
+      "etapa": "alvo",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:24:26Z",
+      "etapa": "alvo",
+      "evento": "concluida: alvo: /tmp/twinsanity/iso"
+    },
+    {
+      "ts": "2026-11-21T13:24:26Z",
+      "etapa": "inventario",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:25:00Z",
+      "etapa": "inventario",
+      "evento": "concluida: 39 itens"
+    },
+    {
+      "ts": "2026-11-21T13:25:00Z",
+      "etapa": "engenharia",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:25:00Z",
+      "etapa": "engenharia",
+      "evento": "concluida: 1 hipoteses, 0 programas no Ghidra"
+    },
+    {
+      "ts": "2026-11-21T13:45:27Z",
+      "etapa": "inventario",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T13:47:08Z",
+      "etapa": "inventario",
+      "evento": "concluida: 651 itens"
+    },
+    {
+      "ts": "2026-11-21T14:01:09Z",
+      "etapa": "inventario",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T14:02:44Z",
+      "etapa": "inventario",
+      "evento": "concluida: 785 itens"
+    },
+    {
+      "ts": "2026-11-21T14:02:45Z",
+      "etapa": "conversao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T14:19:19Z",
+      "etapa": "inventario",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T14:22:05Z",
+      "etapa": "inventario",
+      "evento": "concluida: 785 itens"
+    },
+    {
+      "ts": "2026-11-21T14:22:06Z",
+      "etapa": "conversao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T14:48:10Z",
+      "etapa": "conversao",
+      "evento": "bloqueada: erro em CRASH6/CRASH.BH!/Startup/Frontend.bin: rm2/sm2: tamanho da secao nao confere"
+    },
+    {
+      "ts": "2026-11-21T14:48:24Z",
+      "etapa": "inventario",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T14:49:51Z",
+      "etapa": "inventario",
+      "evento": "concluida: 785 itens"
+    },
+    {
+      "ts": "2026-11-21T14:49:52Z",
+      "etapa": "conversao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T14:50:47Z",
+      "etapa": "conversao",
+      "evento": "concluida: 0 convertidos"
+    },
+    {
+      "ts": "2026-11-21T14:51:44Z",
+      "etapa": "motor",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T14:51:56Z",
+      "etapa": "motor",
+      "evento": "concluida: motor: threejs"
+    },
+    {
+      "ts": "2026-11-21T14:52:05Z",
+      "etapa": "reconstrucao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T14:52:05Z",
+      "etapa": "reconstrucao",
+      "evento": "concluida: app/ gerado (threejs)"
+    },
+    {
+      "ts": "2026-11-21T14:57:37Z",
+      "etapa": "verificacao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T15:01:59Z",
+      "etapa": "verificacao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T15:12:25Z",
+      "etapa": "verificacao",
+      "evento": "bloqueada: relatorio_verificacao.json reprovado"
+    },
+    {
+      "ts": "2026-11-21T15:13:04Z",
+      "etapa": "verificacao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T15:23:29Z",
+      "etapa": "verificacao",
+      "evento": "concluida: verificacao aprovada"
+    },
+    {
+      "ts": "2026-11-21T15:23:54Z",
+      "etapa": "pronto",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T15:23:54Z",
+      "etapa": "pronto",
+      "evento": "concluida: pronto"
+    },
+    {
+      "ts": "2026-11-21T15:27:43Z",
+      "etapa": "conversao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T15:37:03Z",
+      "etapa": "conversao",
+      "evento": "concluida: 269 convertidos"
+    },
+    {
+      "ts": "2026-11-21T15:37:04Z",
+      "etapa": "verificacao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T15:47:55Z",
+      "etapa": "verificacao",
+      "evento": "concluida: verificacao aprovada"
+    },
+    {
+      "ts": "2026-11-21T16:47:56Z",
+      "etapa": "conversao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T16:57:23Z",
+      "etapa": "conversao",
+      "evento": "concluida: 269 convertidos"
+    },
+    {
+      "ts": "2026-11-21T16:57:23Z",
+      "etapa": "verificacao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T17:09:59Z",
+      "etapa": "verificacao",
+      "evento": "bloqueada: relatorio_verificacao.json reprovado"
+    },
+    {
+      "ts": "2026-11-21T17:11:41Z",
+      "etapa": "conversao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T17:19:18Z",
+      "etapa": "conversao",
+      "evento": "concluida: 269 convertidos"
+    },
+    {
+      "ts": "2026-11-21T17:19:19Z",
+      "etapa": "verificacao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T17:30:22Z",
+      "etapa": "verificacao",
+      "evento": "concluida: verificacao aprovada"
+    },
+    {
+      "ts": "2026-11-21T17:30:23Z",
+      "etapa": "pronto",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T17:30:23Z",
+      "etapa": "pronto",
+      "evento": "concluida: pronto"
+    },
+    {
+      "ts": "2026-11-21T18:26:46Z",
+      "etapa": "conversao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T18:55:39Z",
+      "etapa": "conversao",
+      "evento": "bloqueada: projeto:conversores/tt/twinsanity_rm2_to_web.py: teste do harness reprovado ou desatualizado (codigo mudou)"
+    },
+    {
+      "ts": "2026-11-21T19:06:39Z",
+      "etapa": "conversao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T19:16:34Z",
+      "etapa": "conversao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T19:35:40Z",
+      "etapa": "conversao",
+      "evento": "concluida: 0 convertidos"
+    },
+    {
+      "ts": "2026-11-21T19:51:45Z",
+      "etapa": "verificacao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T19:52:20Z",
+      "etapa": "verificacao",
+      "evento": "em_andamento"
+    },
+    {
+      "ts": "2026-11-21T20:04:45Z",
+      "etapa": "verificacao",
+      "evento": "concluida: verificacao aprovada"
+    },
+    {
+      "ts": "2026-11-21T22:21:41Z",
+      "etapa": "reconstrucao",
+      "evento": "escopo combinado: primeira fase jogavel: boiler-boiler_1 (abre, Crash anda, pula/gira) (marcos obrigatorios: abre, navegacao, acao_principal)"
+    },
+    {
+      "ts": "2026-11-21T22:46:57Z",
+      "etapa": "reconstrucao",
+      "evento": "escopo combinado: primeira fase jogavel: Earth/Hub/Beach (abre, Crash anda, pula/gira) (marcos obrigatorios: abre, navegacao, acao_principal)"
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "gerado_por": "cew",
+  "conversor": "projeto:conversores/tt/twinsanity_rm2_to_web.py",
+  "tipo": "python",
+  "hash_codigo": "450e085fb161b5efea26f8cb21e8ddbb0fe9b70f2380ffff703de85b9d5fe639",
+  "testado_em": "2026-11-21T19:06:32Z",
+  "aprovado": true,
+  "formatos_entrada": [
+    "tt.twinsanity.rm2",
+    "tt.twinsanity.sm2"
+  ],
+  "amostras": [
+    {
+      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/Ice/Hub/alwayson.rm2",
+      "sha256": "bb8786936e8247a7e1b45e3ee5d427ac95d2485a2dcace37e1be0f61bd881f0c",
+      "origem": "real",
+      "ok": true,
+      "saidas": 0,
+      "erro": null,
+      "tempo_s": 1.453
+    },
+    {
+      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/Ice/HighSeas/gpa02.sm2",
+      "sha256": "c29eddd0d6d3f6177b47bbc88a16fb94f062918ffa637e6c46242c454611619b",
+      "origem": "real",
+      "ok": true,
+      "saidas": 77,
+      "erro": null,
+      "tempo_s": 2.546
+    },
+    {
+      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/school/Crash/crlib.sm2",
+      "sha256": "7e94b9e64e2e1fbbf99f989037def99cb2e1513836b74f7a0a30e3880638d7b0",
+      "origem": "real",
+      "ok": true,
+      "saidas": 79,
+      "erro": null,
+      "tempo_s": 3.843
+    },
+    {
+      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/Earth/Hub/pier.rm2",
+      "sha256": "b6f94e5fff0eee4d708c5afca821098be7dde4117a09f006d1c0a5117a493651",
+      "origem": "real",
+      "ok": true,
+      "saidas": 135,
+      "erro": null,
+      "tempo_s": 3.424
+    },
+    {
+      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/AltEarth/Core/throne.rm2",
+      "sha256": "ecab3de0ac1846e91f70f39ab6e926c2a6776d7bbfa15d91882a7a6c3e7ef29a",
+      "origem": "real",
+      "ok": true,
+      "saidas": 578,
+      "erro": null,
+      "tempo_s": 7.437
+    },
+    {
+      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/conversores/tt/amostras/demo.rm2",
+      "sha256": "f2a6e7383d3ff5c18ca8445e41a67305536c1435404adea6daa02d315a8f244e",
+      "origem": "sintetica",
+      "ok": true,
+      "saidas": 1,
+      "erro": null,
+      "tempo_s": 1.481
+    }
+  ],
+  "verificacoes": [
+    {
+      "id": "executa",
+      "aprovado": true,
+      "detalhes": "6/6 amostras convertidas"
+    },
+    {
+      "id": "esquema",
+      "aprovado": true,
+      "detalhes": "resultado valido em schemas/conversor_resultado.schema.json"
+    },
+    {
+      "id": "determinismo",
+      "aprovado": true,
+      "detalhes": "mesmos SHA-256 em duas execucoes"
+    },
+    {
+      "id": "robustez",
+      "aprovado": true,
+      "detalhes": "arquivos truncados/corrompidos terminam com erro de formato limpo"
+    },
+    {
+      "id": "dry_run",
+      "aprovado": true,
+      "detalhes": "dry-run nao grava nada"
+    },
+    {
+      "id": "ajuda",
+      "aprovado": true,
+      "detalhes": "--help mostra --dry-run"
+    },
+    {
+      "id": "tempo_memoria",
+      "aprovado": true,
+      "detalhes": "dentro de 120 s e 2048 MB"
+    }
+  ]
+}

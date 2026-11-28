@@ -1,0 +1,48 @@
+# ROM / ISO do jogo (protegido por direitos autorais e grande demais para o GitHub)
+*.zip
+*.iso
+*.7z
+
+# Segredos
+.env
+.env.*
+!.env.example
+**/settings.local.json
+
+# Histórico git original do CEW (upstream Gustavo-HVF/CEW), guardado fora do índice
+CEW/.git-upstream/
+
+# Ignorados pelo próprio CEW
+CEW/cache/
+CEW/logs/
+CEW/build/
+CEW/reports/*.json
+CEW/ferramentas/
+CEW/.claude/skills/
+CEW/codigo/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+node_modules/
+test-results/
+dist/
+
+# Projeto crash-twinsanity: apenas código e relatórios próprios.
+# Fica de fora tudo o que é derivado do jogo (assets, builds, código descompilado)
+CEW/projects/crash-twinsanity/build/
+CEW/projects/crash-twinsanity/web/
+CEW/projects/crash-twinsanity/codigo/
+CEW/projects/crash-twinsanity/tarefas_gemini/
+CEW/projects/crash-twinsanity/analise/
+CEW/projects/crash-twinsanity/app/public/
+CEW/projects/crash-twinsanity/*.jsonl
+CEW/projects/crash-twinsanity/cobertura_conteudo.json
+CEW/projects/crash-twinsanity/inventario.json
+CEW/projects/crash-twinsanity/plano_conversao.json
+CEW/projects/crash-twinsanity/relatorio_verificacao.json
+CEW/projects/crash-twinsanity/app/src/logica/
+CEW/projects/crash-twinsanity/conversores/*/amostras/
+CEW/projects/crash-twinsanity/checks/capturas/

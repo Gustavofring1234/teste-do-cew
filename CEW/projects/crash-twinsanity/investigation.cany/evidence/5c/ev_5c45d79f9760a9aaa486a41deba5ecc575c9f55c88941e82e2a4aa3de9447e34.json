@@ -1,0 +1,51 @@
+{
+  "id": "ev_5c45d79f9760a9aaa486a41deba5ecc575c9f55c88941e82e2a4aa3de9447e34",
+  "subject": {
+    "kind": "directory",
+    "sha256": "d042d72b78592e0017f323aab4787212d2c9248225f959d125edef2219359795",
+    "name": "iso"
+  },
+  "operation": "core_target_triage",
+  "params": {
+    "path": null
+  },
+  "result": {
+    "description": "A folder",
+    "kind": "directory",
+    "next_steps": [
+      {
+        "tool": "core_archive_show",
+        "why": "inventory the folder"
+      },
+      {
+        "tool": "core_target_triage",
+        "why": "triage the main executable inside it by path"
+      }
+    ],
+    "plain_english": "iso is a folder (an app bundle, an unpacked app or a project).",
+    "recommended_toolsets": [
+      "core"
+    ],
+    "size": 0
+  },
+  "summary": "iso is a folder (an app bundle, an unpacked app or a project).",
+  "confidence": "inferred",
+  "authority": "original-files",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.6.1",
+    "host": "linux-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "detected_by_content",
+      "message": "the kind is detected from the first bytes and, to break ties, the file name"
+    }
+  ],
+  "coverage": {
+    "status": "unknown"
+  },
+  "locations": [],
+  "links": []
+}
