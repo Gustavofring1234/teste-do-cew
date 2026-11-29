@@ -581,3 +581,31 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
 - Testes: nucleo 14/14; `tests/caixas.spec.js` (pulo em cima quica e quebra, giro quebra, nitro explode); suite 7 aprovados (2 `fixme`).
 - PROVISORIO: raio da explosao 2,5 m, alcance do giro 1,3 m, caixas multiplas (MULTIPLEHIT = basica), interruptores,
   detonador, caixas sem colisao solida (andar atravessa), maximo de 3 mascaras. Proximo: som (item 4).
+
+### Atualizacao 17 — sons (item 4)
+- **Secao 10/6 do rm2 = amostras**: container comum; cada subsecao (id = id global do som) e um cabecalho de 22 B
+  (u32 3, u16 passo, 0x20, 0x10, 0x2000, 0x2000, u32 tamanho, u32 deslocamento); os dados ficam depois dos cabecalhos em
+  PS-ADPCM mono (VAG sem cabecalho). Taxa = passo x 48000 / 4096 (0x0eb3 = 44,1 kHz, 0x0759 = 22,05 kHz, 0x0555 = 16 kHz).
+  Decodificador de VAG + OGG (ffmpeg) em `conversores/tt/twinsanity_sons.py` -> `web/assets/sons/<pedaco>_<id>.ogg` e
+  `web/dados/sons/<pedaco>.json` (id global -> arquivo, taxa, duracao). A fase sobrescreve o Default.rm2. 13 pedacos, 481 OGGs.
+- **DoSound (cmd 11)**: construtor 0x102b5c (objeto de 0x48 B, vtable 0x2fd898), executor FUN_0021dd58 (via thunk 0x224898).
+  args[0] = flags: bits 0-3 = quantos ids (sorteia um, FUN_0018c018), 0x780000 todos ligados = id direto, 0x4000 variacao
+  (args[8]), 0x10000 volume (args[7]), 0x20000 atenuacao por distancia (args[5]), bits 8-10 canal; args[1..] = ids u16 que sao
+  **slots do objeto**. Slot -> id global pela **5a lista do objeto 10/0** (depois de OGIs, animacoes, scripts e uma 4a lista;
+  FUN_0021e260 -> FUN_002615f8, `& 0x7fff`). Conferido: TNT_COUNTDOWN slot 0 -> id 14 (bipe 0,24 s); BASIC_CRATE_BREAK slot 1 -> 21
+  (0,8 s); mola de madeira LANDED_ON slot 3 -> 20; Crash: pulo parado/correndo slot 0 -> 137, pulo duplo slot 1 -> 138, giro
+  slots 2/3 -> 133/134.
+- `twinsanity_scripts.py`: scripts e sub-scripts ganham `sons` [{estado, slots, grupo, variacao?, volume?}] e o objeto
+  `sons_slots`; os 13 JSON de scripts foram regenerados.
+- Jogo: `nucleo/sons.js` (indexar/escolher, testado em Node), `adaptadores/som.js` (Web Audio; so toca depois do 1o gesto; a
+  pausa/menu suspende o contexto). Tocam: pulo, pulo duplo, giro (scripts do Crash), caixa quebrada (*_CRATE_BREAK), pisar na
+  caixa (*_LANDED_ON), 7 bipes do TNT, explosao TNT/nitro (*_EXPLODE), fruta, criatura golpeada e reacao (script de reacao).
+  `__CEW_ESTADO.som` = {tocados, descartados, erros, ultimos, ativo}. Nucleo 16/16; Playwright 8 aprovados (2 `fixme`),
+  novo `tests/sons.spec.js`.
+- PROVISORIO / nao feito: instantes dos bipes do TNT (0, 1, 1,5, 2, 2,25, 2,5, 2,75 s; so se sabe que sao 7 em 3 s); som da
+  fruta da fase (usa MOBILEWUMPA_PICKUP, a fruta solta nao tem script); atenuacao por distancia linear de 25 m e variacao de
+  tom = +-20% x valor (formula de FUN_001e5770 nao lida); aterrissagem, dano do Crash e passos nao tem DoSound nos scripts
+  (provavel codigo nativo): sem som; SetSound (86), sons "por superficie" (flags sem 0x780000) e o fallback para o objeto pai
+  (FUN_0023cc18) ignorados. **Musica de fundo nao ligada**: o vinculo fase -> faixa do MUSIC.MH nao esta nos scripts achados
+  (act_AMBIENCE_MANAGER/act_GLOBAL_AMBIENT_SOUND_Beach nao tem DoSound nem slots); precisa decodificar o comando que
+  inicia musica (provavelmente nativo, via LevelSelect/AMBIENCE_MANAGER). Os OGGs das faixas ja estao no manifesto.

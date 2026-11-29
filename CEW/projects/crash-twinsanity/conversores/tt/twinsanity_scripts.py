@@ -201,6 +201,49 @@ def movimentos(s: dict) -> list[dict]:
     return saida
 
 
+# DoSound (comando 11, 15 args; executor FUN_0021dd58, vtable 0x2fd898, construtor 0x102b5c). args[0] = flags (+0xc):
+# bits 0-3 = quantos ids (0 e 1 = um; senao sorteia um com FUN_0018c018), 0x780000 = todos ligados (id direto; senao usa o
+# som "por superficie" de uma tabela de contato), 0x4000 = variacao aleatoria do 2o parametro (args[8], provavelmente tom),
+# 0x10000 = volume fixo em args[7], 0x20000 = atenuacao por distancia (args[5]), bits 8-10 = grupo/canal (3 = contagem do TNT).
+# args[1..] = ids u16 (SLOTS do objeto, 0xffff = vazio); o id global vem da 5a lista do objeto (sons_do_objeto):
+# FUN_0021e260 -> FUN_002615f8(lista, slot) & 0x7fff. Ex.: TNT_COUNTDOWN slot 0 -> id 14; BASIC_CRATE_BREAK slot 1 -> id 21.
+def sons_do_script(s: dict) -> list[dict]:
+    saida = []
+    for i, e in enumerate(s.get("estados", [])):
+        for c in e.get("corpos", []):
+            for cmd in c.get("comandos", []):
+                if cmd["id"] != 11 or len(cmd["args"]) < 9:
+                    continue
+                a = cmd["args"]
+                n = max(1, a[0] & 0xF)
+                raw = struct.pack("<4I", *a[1:5])
+                slots = [v for v in struct.unpack("<8H", raw)[:n] if v != 0xFFFF]
+                item = {"estado": i, "slots": slots, "grupo": a[0] >> 8 & 7}
+                if a[0] & 0x4000:
+                    item["variacao"] = round(struct.unpack("<f", struct.pack("<I", a[8]))[0], 3)
+                if a[0] & 0x10000:
+                    item["volume"] = round(struct.unpack("<f", struct.pack("<I", a[7]))[0], 3)
+                if slots:
+                    saida.append(item)
+    return saida
+
+
+def sons_do_objeto(x: bytes) -> list[int]:
+    """5a lista do objeto 10/0 (depois de OGIs, animacoes, scripts e uma 4a lista): id global de som por slot."""
+    try:
+        n = struct.unpack_from("<I", x, 12)[0]
+        p = 16 + n
+        p += 4 + 4 * struct.unpack_from("<I", x, p)[0]
+        for k in range(5):
+            m = struct.unpack_from("<I", x, p)[0]
+            if k == 4:
+                return [v & 0x7FFF if v != 0xFFFF else -1 for v in struct.unpack_from(f"<{m}H", x, p + 4)]
+            p += 4 + 2 * m
+    except struct.error:
+        return []
+    return []
+
+
 def subscripts(s: dict, scr: dict[int, bytes], anims: list[int], limite: int = 40) -> list[dict]:
     """Scripts que os estados chamam (campo script >= 0 do estado), em largura, sem repetir: nome e DoAnims de cada um.
     Ex.: COM_GLOBAL_CRAB_START -> estado 3 roda COM_GLOBAL_CRAB_IDLE (DoAnim slot 7 -> anim 32)."""
@@ -223,6 +266,8 @@ def subscripts(s: dict, scr: dict[int, bytes], anims: list[int], limite: int = 4
                 item["distancia_crash"] = distancias_crash(sub)
             if movimentos(sub):
                 item["movimentos"] = movimentos(sub)
+            if sons_do_script(sub):
+                item["sons"] = sons_do_script(sub)
             saida.append(item)
             fila.append(sub)
     return saida
@@ -255,8 +300,10 @@ def scripts_da_fase(fase: bytes, default: bytes | None = None) -> dict:
                             item["distancia_crash"] = distancias_crash(s)
                         if movimentos(s):
                             item["movimentos"] = movimentos(s)
+                        if sons_do_script(s):
+                            item["sons"] = sons_do_script(s)
                         lista.append(item)
-            objetos[str(oid)] = {"nome": nome.rsplit("|", 1)[-1], "scripts": lista}
+            objetos[str(oid)] = {"nome": nome.rsplit("|", 1)[-1], "sons_slots": sons_do_objeto(x), "scripts": lista}
     return objetos
 
 

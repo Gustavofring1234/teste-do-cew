@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { criarJogador, passoJogador, aplicarZonaMorta, quicarJogador, ferirJogador } from '../src/nucleo/jogador.js';
 import { passoCaixas, tipoDaCaixa, GRAVIDADE_QUIQUE } from '../src/nucleo/caixas.js';
+import { indexarSons, escolherSons, volumePorDistancia } from '../src/nucleo/sons.js';
+import { BIPES_TNT_S } from '../src/nucleo/caixas.js';
 import { criarColisao } from '../src/adaptadores/colisao.js';
 
 const cfg = JSON.parse(fs.readFileSync(new URL('../../web/dados/configuracoes.json', import.meta.url))).valores;
@@ -145,6 +147,29 @@ caso('nitro explode ao encostar; Aku Aku absorve o dano', () => {
   assert.equal(ferirJogador(j), false); assert.equal(j.aku, 0);   // mascara absorve
   j.invulneravel = 0;
   assert.equal(ferirJogador(j), true); assert.equal(j.danos, 1);
+});
+
+caso('sons: DoSound por slot do objeto -> id global; so o 1o evento; sorteio entre ids', () => {
+  const obj = { sons_slots: [14, 22, -1, 40], scripts: [{ nome: 'A', subscripts: [
+    { nome: 'COM_X_BREAK', sons: [{ slots: [1], grupo: 0 }, { slots: [1], grupo: 0 }] },
+    { nome: 'COM_Y_SPIN', sons: [{ slots: [0, 3, 2], grupo: 0, variacao: 0.5 }] },
+    { nome: 'COM_Z_VAZIO', sons: [{ slots: [2], grupo: 0 }] }] }] };
+  const idx = indexarSons(obj);
+  assert.deepEqual(escolherSons(idx, 'COM_X_BREAK').map((s) => s.id), [22]);
+  assert.equal(escolherSons(idx, 'COM_X_BREAK', { todos: true }).length, 2);
+  assert.equal(escolherSons(idx, /_SPIN$/, { rnd: () => 0.99 })[0].id, 40);
+  assert.equal(escolherSons(idx, /_SPIN$/, { rnd: () => 0 })[0].variacao, 0.5);
+  assert.deepEqual(escolherSons(idx, 'COM_Z_VAZIO'), []);
+  assert.deepEqual(escolherSons(idx, 'NAO_EXISTE'), []);
+  assert.ok(volumePorDistancia(0) === 1 && volumePorDistancia(30) === 0);
+});
+
+caso('TNT: 7 bipes na contagem de 3 s, depois explode', () => {
+  const j = criarJogador({ x: 20, y: 0, z: 0 }, cfg);
+  const c = caixa('tnt'); c.contagem = 3.0;
+  let bipes = 0, explodiu = false;
+  for (let t = 0; t < 3.2; t += dt) { const ev = passoCaixas([c], j, dt); bipes += ev.bipes.length; if (ev.explosoes.length) explodiu = true; }
+  assert.equal(bipes, BIPES_TNT_S.length); assert.equal(explodiu, true);
 });
 
 console.log(`\n${ok} casos aprovados`);

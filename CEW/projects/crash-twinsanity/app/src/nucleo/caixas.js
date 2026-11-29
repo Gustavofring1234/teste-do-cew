@@ -27,6 +27,9 @@ export const TIPOS_CAIXA = Object.freeze({
 
 export const GRAVIDADE_QUIQUE = 50;      // cmd 523, 1o argumento (0x42480004 -> 50,0)
 export const RAIO_EXPLOSAO_M = 2.5;      // PROVISORIO
+// TNT: um DoSound (bipe) em cada um dos 7 estados de COM_TNT_CRATE_COUNTDOWN (0,1,7,2,6,5,8; condicao Next com limiar 0,5).
+// Instantes dos bipes PROVISORIOS: espacamento 1 + 0,5 + 0,5 + 4 x 0,25 = 3,0 s (Atualizacao 16) -> bipes em 0, 1, 1,5, 2, 2,25, 2,5, 2,75.
+export const BIPES_TNT_S = Object.freeze([0, 1, 1.5, 2, 2.25, 2.5, 2.75]);
 
 export function tipoDaCaixa(nome = '') {
   const n = nome.toUpperCase();
@@ -47,9 +50,9 @@ export function tipoDaCaixa(nome = '') {
 const sortear = ([a, b], rnd) => a + Math.floor(rnd() * (b - a + 1));
 
 // caixas: [{ tipo, x, y (base), z, altura, quebrada, contagem }]; j: jogador do nucleo.
-// Retorna eventos: { quebrou: [...], frutas, vidas, aku, quique: altura|null, explosoes: [{x,y,z}], ferir: bool }
+// Retorna eventos: { quebrou: [...], pisou: [caixas pisadas], bipes: [caixas TNT que bipam], frutas, vidas, aku, quique: altura|null, explosoes: [{x,y,z}], ferir: bool }
 export function passoCaixas(caixas, j, dt, rnd = Math.random) {
-  const ev = { quebrou: [], frutas: 0, vidas: 0, aku: 0, quique: null, explosoes: [], ferir: false };
+  const ev = { quebrou: [], pisou: [], bipes: [], frutas: 0, vidas: 0, aku: 0, quique: null, explosoes: [], ferir: false };
   const quebrar = (c) => {
     if (c.quebrada) return;
     c.quebrada = true;
@@ -68,13 +71,20 @@ export function passoCaixas(caixas, j, dt, rnd = Math.random) {
   for (const c of caixas) {
     if (c.quebrada) continue;
     const t = TIPOS_CAIXA[c.tipo];
-    if (c.contagem != null) { c.contagem -= dt; if (c.contagem <= 0) { explodir(c); continue; } }
+    if (c.contagem != null) {
+      c.contagem -= dt;
+      if (c.contagem <= 0) { explodir(c); continue; }
+      const t0 = TIPOS_CAIXA.tnt.contagem_s - c.contagem;
+      c.bipesDados ??= 0;
+      while (c.bipesDados < BIPES_TNT_S.length && BIPES_TNT_S[c.bipesDados] <= t0) { c.bipesDados++; ev.bipes.push(c); }
+    }
     const dh = Math.hypot(j.x - c.x, j.z - c.z);
     const topo = c.y + c.altura;
     const sobreposto = j.y < topo + 0.1 && j.y + 1.1 > c.y;          // corpo do Crash na altura da caixa
     // pular em cima: caindo, pes perto do topo, por cima da caixa
     if (dh < 0.7 && j.vy <= 0 && !j.noChao && j.y >= topo - 0.35 && j.y <= topo + 0.25) {
       if (t.toque === 'explode') { explodir(c); continue; }
+      ev.pisou.push(c);
       if (t.quique_m) { ev.quique = t.quique_m; j.y = topo; }
       if (t.pulo === true) quebrar(c);
       else if (t.pulo === 'contagem' && c.contagem == null) c.contagem = t.contagem_s;

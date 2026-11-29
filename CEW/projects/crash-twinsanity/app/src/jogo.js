@@ -9,6 +9,8 @@ import { criarInterface } from './interface.js';
 import { criarLacoFixo } from './nucleo/laco.js';
 import { criarJogador, passoJogador, resumoJogador, ferirJogador, quicarJogador } from './nucleo/jogador.js';
 import { passoCaixas, tipoDaCaixa, TIPOS_CAIXA, GRAVIDADE_QUIQUE } from './nucleo/caixas.js';
+import { indexarSons, escolherSons, volumePorDistancia } from './nucleo/sons.js';
+import { criarSom } from './adaptadores/som.js';
 import { Entrada } from './adaptadores/entrada.js';
 import { criarColisao } from './adaptadores/colisao.js';
 
@@ -315,6 +317,16 @@ async function iniciar() {
   }
 
   const vinculosRaiz = (await json(`./dados/objetos/${FASE}.json`)).objetos;
+  // sons (dados/sons/<pedaco>.json: id global -> OGG; scripts: DoSound por slot do objeto). Antes do 1o gesto nada toca.
+  const som = criarSom();
+  const sonsFase = await json(`./dados/sons/${FASE}.json`).then((d) => d.sons).catch(() => ({}));
+  const scriptsFase = await json(`./dados/scripts/${FASE}.json`).then((d) => d.objetos).catch(() => ({}));
+  const tocarSons = (lista, tabela, escala = 1) => {
+    for (const s of lista) { const t = tabela[String(s.id)]; if (t) som.tocar(t.arquivo, { volume: s.volume * escala, variacao: s.variacao }); }
+  };
+  // som de um evento a uma distancia do Crash (d = 0: sem atenuacao)
+  const tocarScript = (idx, tabela, nome, d = 0, opc) => tocarSons(escolherSons(idx, nome, opc), tabela, volumePorDistancia(d));
+
   const spawnCrash = cenaDados.entidades.find((e) => e.tipo_original === 'CRASH') || cenaDados.entidades.find((e) => e.categoria === 'jogador');
   const checkpoints = [];   // posicoes ja no sistema da raiz
   const itens = [];
@@ -335,7 +347,7 @@ async function iniciar() {
   const GOLPES = [/_DAMAGED_SPIN$/, /_SPUN$/, /_HIT$/, /_DAMAGED$/];
   const criaturas = [];
   let criaturasAnimadas = 0;
-  const animarCriatura = (m, scriptsObj, nome) => {
+  const animarCriatura = (m, scriptsObj, nome, tabelaSons = {}) => {
     const s0 = scriptsObj?.scripts.find((x) => x.slot === 0);
     if (!s0) return;
     const todos = [];
@@ -378,7 +390,7 @@ async function iniciar() {
     acoes.ocio.play();
     acoes.ocio.time = Math.random() * ocio.duration;   // fora de fase entre criaturas iguais
     criaturas.push({ m, mixer, acoes, modo: 'ocio', nome, raio, raioSair, raioDoScript: pertos.length > 0, velPersegue,
-      casa: m.position.clone(), scriptReacao: scriptReacao?.nome ?? null,
+      casa: m.position.clone(), scriptReacao: scriptReacao?.nome ?? null, sons: indexarSons(scriptsObj), tabelaSons,
       clipes: { ocio: ocio.name, reacao: reacao?.name ?? null, golpe: golpe?.name ?? null, esconder: acoes.esconder ? esconder.name : null }, golpes: 0 });
     criaturasAnimadas++;
   };
@@ -402,9 +414,16 @@ async function iniciar() {
       const reagindoJa = c.modo === 'reacao' || c.modo === 'esconder';
       const perto = d < (reagindoJa ? c.raioSair : c.raio);
       if (c.modo === 'golpe' && c.acoes.golpe.isRunning()) { /* termina o golpe */ }
-      else if (girando && c.acoes.golpe && d < cfg.raio_golpe_giro_m && Math.abs(c.m.position.y - j.y) < 2) { trocar(c, 'golpe'); c.golpes++; golpesCriaturas++; }
+      else if (girando && c.acoes.golpe && d < cfg.raio_golpe_giro_m && Math.abs(c.m.position.y - j.y) < 2) {
+        trocar(c, 'golpe'); c.golpes++; golpesCriaturas++;
+        tocarScript(c.sons, c.tabelaSons, /_DAMAGED_SPIN$|_SPUN$|_HIT$|_DAMAGED$/, d);
+      }
       else if (perto && reagindoJa) { /* segue reagindo ate passar do raio de saida */ }
-      else if (perto && (c.acoes.reacao || c.acoes.esconder)) trocar(c, c.acoes.esconder && (!c.acoes.reacao || Math.random() > 0.75) ? 'esconder' : 'reacao');
+      else if (perto && (c.acoes.reacao || c.acoes.esconder)) {
+        const antes = c.modo;
+        trocar(c, c.acoes.esconder && (!c.acoes.reacao || Math.random() > 0.75) ? 'esconder' : 'reacao');
+        if (antes === 'ocio' && c.scriptReacao) tocarScript(c.sons, c.tabelaSons, c.scriptReacao, d);   // som do script de reacao (ex.: ATTACK_MELEE)
+      }
       else trocar(c, 'ocio');
       if (c.modo !== 'ocio') reagindo++;
       // movimento: na reacao, vai ate o Crash na velocidade do script (para a 0,8 m); no ocio, volta para casa
@@ -437,10 +456,11 @@ async function iniciar() {
     const idCena = ligacoes.chunks[p.chunk]?.cena_asset_id;
     if (!idCena) return;
     const nome = p.chunk.split('\\').pop();
-    const [dados, vinculos, scriptsPeca] = await Promise.all([
+    const [dados, vinculos, scriptsPeca, sonsPeca] = await Promise.all([
       raiz ? cenaDados : json(manifesto.url(manifesto.get(idCena))),
       raiz ? vinculosRaiz : json(`./dados/objetos/${nome}.json`).then((d) => d.objetos).catch(() => ({})),
       json(`./dados/scripts/${nome}.json`).then((d) => d.objetos).catch(() => ({})),
+      json(`./dados/sons/${nome}.json`).then((d) => d.sons).catch(() => ({})),
     ]);
     const M = new THREE.Matrix4().fromArray(p.matriz);
     qPeca.setFromRotationMatrix(M);
@@ -456,7 +476,7 @@ async function iniciar() {
         m.position.copy(pos);
         m.quaternion.copy(qPeca);
         if (e.rotacao) m.quaternion.multiply(qEnt.set(...e.rotacao));
-        if (m.userData.clipes.length) animarCriatura(m, scriptsPeca[String(e.propriedades?.objeto_id)], e.tipo_original);
+        if (m.userData.clipes.length) animarCriatura(m, scriptsPeca[String(e.propriedades?.objeto_id)], e.tipo_original, sonsPeca);
         comModelo++;
       } else {
         m = new THREE.Mesh(ehItem ? geoItem : geoMarca, new THREE.MeshBasicMaterial({ color: CORES[e.categoria] ?? 0xffffff }));
@@ -468,7 +488,8 @@ async function iniciar() {
       if (tipoCx) {
         m.updateMatrixWorld(true);
         const bx = new THREE.Box3().setFromObject(m);
-        caixas.push({ tipo: tipoCx, m, x: m.position.x, y: bx.min.y, z: m.position.z, altura: Math.max(0.3, Math.min(2, bx.max.y - bx.min.y)), quebrada: false, contagem: null });
+        caixas.push({ tipo: tipoCx, m, x: m.position.x, y: bx.min.y, z: m.position.z, altura: Math.max(0.3, Math.min(2, bx.max.y - bx.min.y)), quebrada: false, contagem: null,
+          sons: indexarSons(scriptsPeca[String(e.propriedades?.objeto_id)]), tabelaSons: sonsPeca });
       } else if (ehItem && !/CHECKPOINT|LEVELCRATE/i.test(e.tipo_original || '')) {
         itens.push({ e, m, pego: false, gira: /WUMPA/i.test(e.tipo_original || ''), tipo: /WUMPA/i.test(e.tipo_original || '') ? 'fruta' : 'outro' });
       }
@@ -513,9 +534,12 @@ async function iniciar() {
   let mixer = null, acaoAtual = null, scriptAtual = null, clipeAtual = null;
   const vistos = { pulos: j.pulos, giros: j.giros, noChao: true };   // o nascimento nao conta como aterrissagem
   const historico = [];   // scripts tocados, em ordem (os testes conferem sem depender da taxa de quadros)
-  const scriptsCrash = modeloCrash
-    ? await json(`./dados/scripts/${FASE}.json`).then((d) => d.objetos[String(spawnCrash.propriedades?.objeto_id ?? 0)]?.scripts || []).catch(() => [])
-    : [];
+  const objetoCrash = scriptsFase[String(spawnCrash.propriedades?.objeto_id ?? 0)];
+  const scriptsCrash = modeloCrash ? objetoCrash?.scripts || [] : [];
+  const sonsCrash = indexarSons(objetoCrash);
+  const somCrash = (nome) => tocarScript(sonsCrash, sonsFase, nome);
+  const sonsFruta = indexarSons(scriptsFase['358']);   // MOBILEWUMPA
+  const svCrash = { pulos: j.pulos, giros: j.giros };
   const animDoScript = (nome) => scriptsCrash.find((x) => x.nome === nome && x.doanim.some((d) => d.animacoes.length))
     ?.doanim.find((d) => d.animacoes.length);
   if (modeloCrash?.userData.clipes.length && scriptsCrash.length) mixer = new THREE.AnimationMixer(modeloCrash);
@@ -660,11 +684,19 @@ async function iniciar() {
     const n = Math.hypot(mx, mz) || 1;
     passoJogador(j, { x: mx / n * Math.min(1, Math.hypot(ix, iz)), z: mz / n * Math.min(1, Math.hypot(ix, iz)),
       pular: entrada.apertou('pular'), girar: entrada.apertou('acao') }, dt, mundo);
+    // sons do Crash (DoSound dos scripts COM_GENERIC_CHARACTER_*_JUMP, DOUBLE_JUMP, COM_CRASH_SPIN): um por evento do nucleo
+    if (j.pulos > svCrash.pulos) {
+      somCrash(j.tipoPulo === 'duplo' ? 'COM_GENERIC_CHARACTER_DOUBLE_JUMP'
+        : Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP');
+    }
+    if (j.giros > svCrash.giros) somCrash('COM_CRASH_SPIN');
+    svCrash.pulos = j.pulos; svCrash.giros = j.giros;
     for (const c of checkpoints) {
       const { x: cx, y: cy, z: cz } = c;
       if (Math.hypot(j.x - cx, j.z - cz) < 1.2 && Math.abs(j.y - cy) < 2) j.checkpoint = { x: cx, y: cy + 0.5, z: cz, guinada: j.guinada };
     }
     const somarFrutas = (n) => {
+      if (n > 0) tocarScript(sonsFruta, sonsFase, 'COM_MOBILEWUMPA_PICKUP');   // PROVISORIO: a fruta da fase usa o som do pickup da fruta movel
       for (let k = 0; k < n; k++) { placar.frutas++; if (placar.frutas % (cfg.frutas_por_vida ?? 100) === 0) placar.vidas++; }
     };
     for (const it of itens) {
@@ -678,6 +710,9 @@ async function iniciar() {
     // caixas (nucleo/caixas.js): giro/pulo em cima/toque pelas regras dos scripts; quique (cmd 523), frutas (cmd 512),
     // vida/Aku Aku (cmd 8), contagem do TNT e explosoes (ferem o Crash e quebram vizinhas)
     const ev = passoCaixas(caixas, j, dt);
+    for (const c of ev.pisou) tocarScript(c.sons, c.tabelaSons, /_LANDED_ON$/);
+    for (const c of ev.bipes) tocarScript(c.sons, c.tabelaSons, /_COUNTDOWN$/);
+    for (const c of ev.quebrou) tocarScript(c.sons, c.tabelaSons, c.tipo === 'tnt' || c.tipo === 'nitro' ? /_EXPLODE$/ : /_CRATE_BREAK$/);
     for (const c of ev.quebrou) { c.m.visible = false; if (TIPOS_CAIXA[c.tipo].conta) placar.caixas++; pontos++; }
     somarFrutas(ev.frutas);
     placar.vidas += ev.vidas;
@@ -729,11 +764,12 @@ async function iniciar() {
     renderer.render(cena, camera);
     if (j.quedas > quedasVistas) { placar.vidas = Math.max(0, placar.vidas - (j.quedas - quedasVistas)); quedasVistas = j.quedas; }
     if ((j.danos || 0) > danosVistos) { placar.vidas = Math.max(0, placar.vidas - (j.danos - danosVistos)); danosVistos = j.danos; }
+    som.pausar(pausado || !!ui.tela);
     ui.hud(placar);
     $('pontos').textContent = String(pontos);
     $('estadoJogador').textContent = pausado ? 'pausado' : j.estado;
     const tela = ui.tela === 'telaTitulo' ? 'titulo' : ui.tela ? 'pausa' : 'jogo';
-    estado({ tela, jogador: resumoJogador(j), pontuacao: pontos, hud: { ...placar, aku: j.aku || 0, explosoes: explosoesTotal } });
+    estado({ tela, jogador: resumoJogador(j), pontuacao: pontos, hud: { ...placar, aku: j.aku || 0, explosoes: explosoesTotal }, som: som.resumo() });
     requestAnimationFrame(quadro);
   };
 

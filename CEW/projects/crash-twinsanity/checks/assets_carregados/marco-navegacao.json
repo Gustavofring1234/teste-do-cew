@@ -469,6 +469,16 @@
     "dados/scripts/hubc.json",
     "dados/scripts/hubd.json",
     "dados/scripts/pier.json",
-    "dados/scripts/totemex.json"
+    "dados/scripts/totemex.json",
+    "dados/sons/beach.json",
+    "dados/sons/bossarea.json",
+    "dados/sons/docent.json",
+    "dados/sons/highpath.json",
+    "dados/sons/huba.json",
+    "dados/sons/hubb.json",
+    "dados/sons/hubc.json",
+    "dados/sons/hubd.json",
+    "dados/sons/pier.json",
+    "dados/sons/totemex.json"
   ]
 }

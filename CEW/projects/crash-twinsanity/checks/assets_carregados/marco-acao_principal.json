@@ -396,6 +396,8 @@
     "assets/modelos/pier-d03c46a7-581aea49.glb",
     "assets/modelos/pier-fd95e5e9-885c4fa2.glb",
     "assets/modelos/pier-skin_34ed2907-66dfae95.glb",
+    "assets/sons/beach_134.ogg",
+    "assets/sons/beach_137.ogg",
     "assets/texturas/hub01-c9c6d4a1.png",
     "assets/texturas/icons-imagem_00-bf0a1584.png",
     "assets/texturas/icons-imagem_05-2d2c3d6a.png",
@@ -469,6 +471,16 @@
     "dados/scripts/hubc.json",
     "dados/scripts/hubd.json",
     "dados/scripts/pier.json",
-    "dados/scripts/totemex.json"
+    "dados/scripts/totemex.json",
+    "dados/sons/beach.json",
+    "dados/sons/bossarea.json",
+    "dados/sons/docent.json",
+    "dados/sons/highpath.json",
+    "dados/sons/huba.json",
+    "dados/sons/hubb.json",
+    "dados/sons/hubc.json",
+    "dados/sons/hubd.json",
+    "dados/sons/pier.json",
+    "dados/sons/totemex.json"
   ]
 }
