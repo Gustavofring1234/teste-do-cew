@@ -267,7 +267,7 @@ async function iniciar() {
       }
       cena.add(m);
       instanciadas++;
-      if (ehItem) itens.push({ e, m, pego: false });
+      if (ehItem) itens.push({ e, m, pego: false, gira: /WUMPA/i.test(e.tipo_original || '') });
     }));
     resumoCenas[dados.id_cena] = { entidades: dados.entidades.length, instanciadas, placeholders: instanciadas - comModelo, com_modelo: comModelo,
       por_categoria: dados.estatisticas?.por_categoria || {} };
@@ -426,7 +426,7 @@ async function iniciar() {
     // giro: com o clipe do original (COM_CRASH_SPIN, raiz gira em Y) o corpo so segue a guinada; sem ele, giro sintetico
     const giroSintetico = j.giro > 0 && !(scriptAtual === 'COM_CRASH_SPIN' && clipeAtual);
     corpo.rotation.y = j.guinada + (giroSintetico ? (1 - j.giro / cfg.duracao_giro_s) * Math.PI * 6 : 0);
-    for (const it of itens) if (!it.pego) it.m.rotation.y += 0.03;
+    for (const it of itens) if (!it.pego && it.gira) it.m.rotation.y += 0.03;   // so a fruta gira; caixa fica parada
     posicionarCamera(true);
     renderer.render(cena, camera);
     $('pontos').textContent = String(pontos);

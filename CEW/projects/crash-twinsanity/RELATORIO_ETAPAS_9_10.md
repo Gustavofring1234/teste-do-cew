@@ -446,3 +446,12 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   Animadas na montagem da praia: 45 -> **81** (caranguejo, minhoca IDLE 100, gaivota IDLE 885...).
 - Crash: aterrissagem como evento (ar -> chao): parado SOFT_LAND (anim 6), correndo MOVING_LAND (anim 60);
   o marco acao_principal confere. Playwright 5 aprovados (2 `fixme`).
+
+### Atualizacao 9d — caixas e frutas com modelo
+- O OGI guarda os modelos rigidos logo depois das juntas (100 B) e pontos de saida (72 B): n bytes de junta + n u32 de
+  modelo (n = byte 5 do cabecalho), em offset desalinhado - a varredura de 4 em 4 nao achava. Conferido: 62/62 OGIs da
+  praia e 56/56 do Default. Depois vem uma matriz 4x4 por junta e o id da skin (Crash: 0x23f4, confere).
+- `dados/objetos/*.json` regenerados: caixas (basica, Nitro, TNT, ferro, mola, checkpoint, Aku Aku...) e Wumpa com modelo.
+  Montagem da praia: 867 entidades, **3 marcadores** restantes (antes: caixas/frutas todas marcadores). So a fruta gira.
+- Camera do original (camadas sub 8, 187 B): sao gatilhos (quat, posicao, meia-dimensao) com poucos bytes de parametro
+  e preenchimento 0xcdcd; parametros devem apontar para posicoes/caminhos (sub 3/4) - nao decodificado.

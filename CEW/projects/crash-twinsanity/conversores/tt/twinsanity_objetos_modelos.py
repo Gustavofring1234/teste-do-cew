@@ -8,8 +8,8 @@ Estrutura (little-endian), conferida em Levels/Earth/Hub/beach.rm2 e Startup/Def
     104 entradas comecando pelo OGI 0; act_EARTH_WORM9 -> OGI 272; act_GLOBAL_CRAB -> OGI 40.
   secao 10/3 (OGI, "object graphics info"): referencias u32 a ids de skin (graficos/4) e de modelo rigido
     (graficos/3). Ex.: OGI 0 -> skin 2fcaa8ac (Crash); OGI 272 -> skin 00288c6b (minhoca).
-    OGIs de 632 bytes do Default.rm2 (caixas, fruta) NAO tem referencia de modelo: so caixa delimitadora,
-    uma junta e malha de colisao; o modelo visivel delas vem de outra tabela (ainda nao decodificada).
+    OGIs de 632 bytes do Default.rm2 (caixas, fruta): o modelo rigido fica depois das juntas/pontos de saida,
+    em offset desalinhado (n bytes de junta + n u32 de modelo, byte 5 do cabecalho = n) - lido pelo cabecalho desde 2026-11-29.
   Objetos globais (id presente no Default.rm2 mas ausente na fase) usam os OGIs/graficos do Default.rm2.
   O id do asset no manifesto: assets/modelos/<arquivo>-[skin_]<id hex>-<hash>.glb (id = id do modelo).
 
@@ -67,11 +67,20 @@ def ler_ogis(cod: dict[int, bytes], graf: dict[int, bytes]) -> dict[int, list[tu
     saida = {}
     for gid, x in secoes(cod[3]).items():
         refs = []
+        # modelos rigidos pelo cabecalho (layout do GraphicsInfo.cs): depois das juntas (100 B) e dos pontos de saida
+        # (72 B) vem n bytes de indice de junta e n u32 de id de modelo - desalinhado, por isso a varredura nao achava
+        # (caixas/frutas do Default.rm2: OGI 4 -> 0x6c80c472)
+        nj, ne, nm = x[0], x[1], x[5] if len(x) > 5 else 0
+        p = 0x30 + 100 * nj + 72 * ne
+        if nm and p + 5 * nm <= len(x):
+            for mid in struct.unpack_from(f"<{nm}I", x, p + nm):
+                if mid in rig:
+                    refs.append(("rigido", mid))
         for o in range(0, len(x) - 3, 4):
             u = struct.unpack_from("<I", x, o)[0]
             if u in skins:
                 refs.append(("skin", u))
-            elif u in rig:
+            elif u in rig and ("rigido", u) not in refs:
                 refs.append(("rigido", u))
         saida[gid] = refs
     return saida
