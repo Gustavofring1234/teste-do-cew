@@ -451,7 +451,7 @@ async function iniciar() {
   // script -> slot -> animacao (secao 10/2) = clipe anim_<id> do GLB (conversores/tt/twinsanity_scripts.py).
   const ESTADO_SCRIPT = { parado: 'COM_CRASH_IDLE', ocioso: 'COM_CRASH_IDLE', andando: 'COM_CRASH_RUN',
     caindo: 'COM_GENERIC_CHARACTER_LONG_FALL', girando: 'COM_CRASH_SPIN' };
-  const scriptDoEstado = () => (j.estado === 'pulando'
+  const scriptDoEstado = () => (j.estado === 'andando' && j.caminhando ? 'COM_GENERIC_CHARACTER_WALK' : j.estado === 'pulando'
     ? (Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP')
     : ESTADO_SCRIPT[j.estado]);
   const ATERRISSAR = new Set(['COM_GENERIC_CHARACTER_SOFT_LAND', 'COM_GENERIC_CHARACTER_MOVING_LAND']);

@@ -56,8 +56,12 @@ export function passoJogador(j, entrada, dt, mundo) {
 
   // horizontal: acelera ate velocidade_andar na direcao da entrada (mais devagar no ar)
   const acel = (j.noChao ? c.aceleracao_chao_m_s2 : c.aceleracao_ar_m_s2) * dt;
-  j.vx = aproximar(j.vx, dir.x * c.velocidade_andar_m_s, acel);
-  j.vz = aproximar(j.vz, dir.z * c.velocidade_andar_m_s, acel);
+  // analogico pouco inclinado (< 0,6) caminha (velocidade medida na animacao WALK do original); senao corre
+  const mag = Math.hypot(dir.x, dir.z);
+  const vel = mag > 0 && mag < 0.6 && c.velocidade_caminhar_m_s ? c.velocidade_caminhar_m_s : c.velocidade_andar_m_s;
+  j.caminhando = mag > 0 && vel !== c.velocidade_andar_m_s;
+  j.vx = aproximar(j.vx, mag > 0 ? dir.x / mag * vel : 0, acel);
+  j.vz = aproximar(j.vz, mag > 0 ? dir.z / mag * vel : 0, acel);
   if (temDirecao) j.guinada = Math.atan2(dir.x, dir.z);
 
   // vertical: gravidade do original (-35 m/s2), limitada a velocidade maxima de queda

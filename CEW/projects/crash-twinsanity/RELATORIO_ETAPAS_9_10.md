@@ -503,3 +503,11 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   dentro de uma zona, mistura para o pitch/distancia dela. Yaw da zona desligado ate confirmar a convencao
   (`?cam_yaw=1`, `?cam_yaw_ajuste=graus`). Sub-cameras (trilho, spline, ponto...) nao usadas.
 - Playwright 6 aprovados (2 `fixme`); 721 skins validadas (glTF Validator 0 erros).
+
+### Atualizacao 12 — controle do Crash (parado aqui a pedido)
+- Scripts do Crash nao tem movimento (NO_MOTION): andar/pular sao codigo nativo. Comandos de criacao do objeto
+  act_CRASH (187-189) = SetShadow/SetShadowCircle/SetShadowMesh (sombra; nao aplicada ainda).
+- Caminhar 2,6 m/s medido na animacao WALK (pe de apoio + passada) -> `velocidade_caminhar_m_s` (analogico < 0,6, toca WALK).
+  Corrida: faixa 5,6-9,5 m/s pelo ciclo RUN; 7 m/s mantido (provisorio).
+- Proximo: as constantes do controle sao lidas de tabelas via gp (.sdata do SLUS), nao literais no pseudo-C; mapear a
+  .sdata e quem le cada endereco (pulo, aceleracao, gravidade do personagem). Depois: IA dos inimigos, tipos de caixa, som.
