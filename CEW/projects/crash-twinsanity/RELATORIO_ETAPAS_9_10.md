@@ -551,3 +551,17 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   configuracoes.json so para quem nao tem 517. Playwright 6 aprovados (2 `fixme`).
 - Proximo: movimento das criaturas (estados com bloco "movimento": floats como 0,25/3,675 = velocidade/raio de passeio?),
   dano no Crash (ATTACK), comandos 549/122/60/62 (pathfind/alvo).
+
+### Atualizacao 15 — criaturas andam, perseguem e ferem o Crash
+- Bloco de movimento dos estados (bit 0x4000): tipo = bits & 0xff. Tipo 0x48/0x68 = ir ate um alvo; 1o float guarda o
+  alvo como inteiro (251 = alvo atual, definido por cmd 549 antes; 248 = investida; 252 = ponto de caminho) e o 2o e a
+  velocidade: caranguejo PATHFIND 2,8 / PATHFIND_RUN 4,0 / ATTACK 2,8 m/s; macaco ANGRY_CHARGE 10 m/s. Hipotese pelos
+  dados (nao conferida no executavel); demais tipos (0x28 0x2a 0x2f 0x50...) listados, nao interpretados.
+- `twinsanity_scripts.py` exporta `movimentos` [{estado, tipo, bits, alvo, floats}] por script/sub-script.
+- Jogo: na reacao a criatura vai ate o Crash na velocidade do script de reacao (para a 0,8 m, segue o chao da colisao);
+  no ocio volta para onde nasceu; escondida ou levando golpe fica parada. Encostar atacando sem o giro = dano
+  (`ferirJogador` no nucleo: -1 vida, volta ao checkpoint, intervalo de 1,5 s) - PROVISORIO: Aku Aku/invencibilidade e a
+  animacao de morte do original nao lidos. `__CEW_ESTADO.jogador.danos`.
+- Teste `criaturas.spec.js` reescrito (segue a criatura pelo indice): raio 5 m e velocidade 2,8 do caranguejo, reacao,
+  dano (se atacou), golpe com o giro. 3/3 repeticoes; suite 6 aprovados (2 `fixme`).
+- Proximo: tipos de caixa e regras (item 3), depois som (item 4).

@@ -7,7 +7,7 @@ import { carregarManifesto, estado, pronto, Audio } from './manifesto.js';
 import { CORES } from './cena.js';
 import { criarInterface } from './interface.js';
 import { criarLacoFixo } from './nucleo/laco.js';
-import { criarJogador, passoJogador, resumoJogador } from './nucleo/jogador.js';
+import { criarJogador, passoJogador, resumoJogador, ferirJogador } from './nucleo/jogador.js';
 import { Entrada } from './adaptadores/entrada.js';
 import { criarColisao } from './adaptadores/colisao.js';
 
@@ -348,8 +348,20 @@ async function iniciar() {
     const subs = s0.subscripts || [];
     const ocio = clipeDe([...subs.filter((x) => /_IDLE$/.test(x.nome)), s0, ...subs.filter((x) => !/_IDLE$/.test(x.nome))]);
     if (!ocio) return;
-    const porNome = (regras) => { for (const r of regras) { const c = clipeDe(todos.filter((x) => r.test(x.nome) && !/ATTACK_CRAB/.test(x.nome))); if (c) return c; } return null; };
-    const reacao = porNome(REACOES);
+    let scriptReacao = null;
+    const porNome = (regras, guardar) => {
+      for (const r of regras) {
+        const lista = todos.filter((x) => r.test(x.nome) && !/ATTACK_CRAB/.test(x.nome));
+        const c = clipeDe(lista);
+        if (c) { if (guardar) scriptReacao = lista.find((x) => x.doanim.some((d) => d.animacoes.some((id) => `anim_${id}` === c.name))) || lista[0]; return c; }
+      }
+      return null;
+    };
+    const reacao = porNome(REACOES, true);
+    // perseguicao: bloco de movimento tipo 0x48/0x68 (ir ate alvo) do script de reacao com alvo 251 (alvo atual) ou
+    // 248 (investida): 2o float = velocidade (caranguejo ATTACK 2,8 m/s; macaco ANGRY_CHARGE 10 m/s)
+    const movPersegue = (scriptReacao?.movimentos || []).find((x) => (x.tipo === 0x48 || x.tipo === 0x68) && [248, 251].includes(x.alvo));
+    const velPersegue = movPersegue ? movPersegue.floats[0] : 0;
     const golpe = porNome(GOLPES);
     const esconder = porNome([/_HIDE$/]);
     const dist = todos.flatMap((x) => x.distancia_crash || []);
@@ -363,7 +375,8 @@ async function iniciar() {
     if (acoes.golpe) { acoes.golpe.setLoop(THREE.LoopOnce, 1); acoes.golpe.clampWhenFinished = true; }
     acoes.ocio.play();
     acoes.ocio.time = Math.random() * ocio.duration;   // fora de fase entre criaturas iguais
-    criaturas.push({ m, mixer, acoes, modo: 'ocio', nome, raio, raioSair, raioDoScript: pertos.length > 0,
+    criaturas.push({ m, mixer, acoes, modo: 'ocio', nome, raio, raioSair, raioDoScript: pertos.length > 0, velPersegue,
+      casa: m.position.clone(), scriptReacao: scriptReacao?.nome ?? null,
       clipes: { ocio: ocio.name, reacao: reacao?.name ?? null, golpe: golpe?.name ?? null, esconder: acoes.esconder ? esconder.name : null }, golpes: 0 });
     criaturasAnimadas++;
   };
@@ -374,8 +387,9 @@ async function iniciar() {
     c.acoes[c.modo].crossFadeTo(nova, modo === 'golpe' ? 0.08 : 0.3, false);
     c.modo = modo;
   };
-  let girosVistos = 0;
+  let girosVistos = 0, ultimoDano = -10, agoraDano = 0;
   const atualizarCriaturas = (dt) => {
+    agoraDano += dt;
     let reagindo = 0;
     // giro como evento (contador do nucleo): conta mesmo se comecou e acabou entre dois quadros lentos
     const girando = j.giro > 0 || j.giros > girosVistos;
@@ -391,6 +405,22 @@ async function iniciar() {
       else if (perto && (c.acoes.reacao || c.acoes.esconder)) trocar(c, c.acoes.esconder && (!c.acoes.reacao || Math.random() > 0.75) ? 'esconder' : 'reacao');
       else trocar(c, 'ocio');
       if (c.modo !== 'ocio') reagindo++;
+      // movimento: na reacao, vai ate o Crash na velocidade do script (para a 0,8 m); no ocio, volta para casa
+      if (c.velPersegue > 0 && c.modo !== 'golpe' && c.modo !== 'esconder') {
+        const alvo = c.modo === 'reacao' ? { x: j.x, z: j.z } : c.casa;
+        const dx = alvo.x - c.m.position.x, dz = alvo.z - c.m.position.z, dist = Math.hypot(dx, dz);
+        const parar = c.modo === 'reacao' ? 0.8 : 0.2;
+        if (dist > parar) {
+          const passo = Math.min(dist - parar, c.velPersegue * dt);
+          const nx = c.m.position.x + dx / dist * passo, nz = c.m.position.z + dz / dist * passo;
+          const h = mundo.chao(nx, c.m.position.y + 1.0, nz);
+          if (h !== null && Math.abs(h - c.m.position.y) < 1.0) { c.m.position.set(nx, h, nz); c.m.rotation.y = Math.atan2(dx, dz); }
+        }
+        // encostou no Crash atacando, sem o giro: dano
+        if (c.modo === 'reacao' && !girando && d < cfg.raio_jogador_m + 0.6 && agoraDano - ultimoDano > 1.5) {
+          ultimoDano = agoraDano; ferirJogador(j);
+        }
+      }
       c.mixer.update(dt);
     }
     if (reagindo !== ultimoReagindo || golpesCriaturas !== golpesPublicados) {
@@ -589,7 +619,7 @@ async function iniciar() {
   // contadores do HUD: frutas (Wumpa), caixas quebradas/total, vidas. Provisorios (configuracoes.json, fonte manual):
   // vidas iniciais e +1 vida a cada frutas_por_vida frutas; caixa de vida = +1; cair do mapa = -1 (sem fim de jogo ainda)
   const placar = { frutas: 0, caixas: 0, caixasTotal: 0, vidas: cfg.vidas_iniciais ?? 4 };
-  let quedasVistas = 0;
+  let quedasVistas = 0, danosVistos = 0;
   let pausado = false;
   const params = new URLSearchParams(location.search);
   const comecar = () => { ui.fechar(); pausado = false; ui.cartao(); ui.esconderAviso(); };
@@ -648,7 +678,7 @@ async function iniciar() {
     caixasDoMaterial(id) { const out = []; cena.updateMatrixWorld(true); cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { const c = new THREE.Box3().setFromObject(o); out.push([o.name, ...c.min.toArray().map((v) => +v.toFixed(1)), ...c.max.toArray().map((v) => +v.toFixed(1))]); } }); return out; },
     ajustarMaterial(id, props) { let n = 0; cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { if (props.mapa === null) { o.material.map = null; delete props.mapa; } Object.assign(o.material, props); o.material.needsUpdate = true; n++; } }); return n; },
     amostrarPixel(x, y) { renderer.render(cena, camera); const g = renderer.getContext(); const px = new Uint8Array(4); g.readPixels(x, g.drawingBufferHeight - y, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return [...px]; },
-    criaturas: () => criaturas.map((c) => ({ nome: c.nome, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes, raio: c.raio, raioSair: c.raioSair, raioDoScript: c.raioDoScript })),
+    criaturas: () => criaturas.map((c) => ({ nome: c.nome, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes, raio: c.raio, raioSair: c.raioSair, raioDoScript: c.raioDoScript, velPersegue: c.velPersegue, scriptReacao: c.scriptReacao })),
   };
 
   let ultimo = performance.now();
@@ -670,6 +700,7 @@ async function iniciar() {
     ceu.position.copy(camera.position);
     renderer.render(cena, camera);
     if (j.quedas > quedasVistas) { placar.vidas = Math.max(0, placar.vidas - (j.quedas - quedasVistas)); quedasVistas = j.quedas; }
+    if ((j.danos || 0) > danosVistos) { placar.vidas = Math.max(0, placar.vidas - (j.danos - danosVistos)); danosVistos = j.danos; }
     ui.hud(placar);
     $('pontos').textContent = String(pontos);
     $('estadoJogador').textContent = pausado ? 'pausado' : j.estado;

@@ -184,6 +184,23 @@ def distancias_crash(s: dict) -> list[dict]:
     return saida
 
 
+# Bloco de movimento dos estados (bit 0x4000): tipo = bits & 0xff. Tipo 0x48/0x68 = ir ate um alvo: o 1o float guarda
+# um inteiro (alvo: 251 = alvo atual, definido antes por cmd 549; 248 = alvo da investida; 252 = ponto de caminho;
+# 246/250/254 outros) e o 2o e a velocidade (m/s). Ex.: CRAB_PATHFIND 2,8, CRAB_PATHFIND_RUN 4,0, CRAB_ATTACK 2,8 (alvo 251),
+# CREATURE_BASIC_ANGRY_CHARGE 10,0 (alvo 248). Significado dos demais tipos/floats ainda nao conferido no executavel.
+def movimentos(s: dict) -> list[dict]:
+    saida = []
+    for i, e in enumerate(s.get("estados", [])):
+        m = e.get("movimento")
+        if not m:
+            continue
+        fl = m["floats"]
+        alvo = struct.unpack("<I", struct.pack("<f", fl[0]))[0] if fl and 0 < abs(fl[0]) < 1e-38 else None
+        saida.append({"estado": i, "tipo": m["bits"] & 0xFF, "bits": f"{m['bits']:#x}", "alvo": alvo,
+                      "floats": [round(v, 4) for v in (fl[1:] if alvo is not None else fl)]})
+    return saida
+
+
 def subscripts(s: dict, scr: dict[int, bytes], anims: list[int], limite: int = 40) -> list[dict]:
     """Scripts que os estados chamam (campo script >= 0 do estado), em largura, sem repetir: nome e DoAnims de cada um.
     Ex.: COM_GLOBAL_CRAB_START -> estado 3 roda COM_GLOBAL_CRAB_IDLE (DoAnim slot 7 -> anim 32)."""
@@ -204,6 +221,8 @@ def subscripts(s: dict, scr: dict[int, bytes], anims: list[int], limite: int = 4
             item = {"script": sid, "nome": sub["nome"], "doanim": doanims(sub, anims)}
             if distancias_crash(sub):
                 item["distancia_crash"] = distancias_crash(sub)
+            if movimentos(sub):
+                item["movimentos"] = movimentos(sub)
             saida.append(item)
             fila.append(sub)
     return saida
@@ -234,6 +253,8 @@ def scripts_da_fase(fase: bytes, default: bytes | None = None) -> dict:
                                 "subscripts": subscripts(s, scr, anims)}
                         if distancias_crash(s):
                             item["distancia_crash"] = distancias_crash(s)
+                        if movimentos(s):
+                            item["movimentos"] = movimentos(s)
                         lista.append(item)
             objetos[str(oid)] = {"nome": nome.rsplit("|", 1)[-1], "scripts": lista}
     return objetos

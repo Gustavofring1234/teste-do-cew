@@ -120,9 +120,18 @@ export function passoJogador(j, entrada, dt, mundo) {
   return j;
 }
 
+// Dano (encostou numa criatura que ataca sem estar girando): perde a vida e volta ao checkpoint, como a queda.
+// PROVISORIO: o efeito do ataque no original (Aku Aku, invencibilidade, animacao de morte) ainda nao foi lido.
+export function ferirJogador(j) {
+  Object.assign(j, { x: j.checkpoint.x, y: j.checkpoint.y, z: j.checkpoint.z, guinada: j.checkpoint.guinada,
+    vx: 0, vy: 0, vz: 0, noChao: false, giro: 0, tipoPulo: null });
+  j.danos = (j.danos || 0) + 1;
+  return j;
+}
+
 // Resumo para window.__CEW_ESTADO (o que os testes de marco observam).
 export function resumoJogador(j) {
   const r = (v) => Math.round(v * 1000) / 1000;
   return { x: r(j.x), y: r(j.y), z: r(j.z), vy: r(j.vy), guinada: r(j.guinada), noChao: j.noChao, estado: j.estado,
-    pulos: j.pulos, pulosDuplos: j.pulosDuplos || 0, tipoPulo: j.tipoPulo || null, giros: j.giros, quedas: j.quedas };
+    pulos: j.pulos, pulosDuplos: j.pulosDuplos || 0, danos: j.danos || 0, tipoPulo: j.tipoPulo || null, giros: j.giros, quedas: j.quedas };
 }
