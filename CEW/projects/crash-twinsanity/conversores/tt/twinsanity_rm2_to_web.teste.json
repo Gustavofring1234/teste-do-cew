@@ -3,8 +3,8 @@
   "gerado_por": "cew",
   "conversor": "projeto:conversores/tt/twinsanity_rm2_to_web.py",
   "tipo": "python",
-  "hash_codigo": "450e085fb161b5efea26f8cb21e8ddbb0fe9b70f2380ffff703de85b9d5fe639",
-  "testado_em": "2026-11-21T19:06:32Z",
+  "hash_codigo": "320b2b1de1d3311c333ac2e8dd825c0bf4fd5c3b166773cb35e7ec2edf54d451",
+  "testado_em": "2026-11-29T11:49:08Z",
   "aprovado": true,
   "formatos_entrada": [
     "tt.twinsanity.rm2",
@@ -12,49 +12,13 @@
   ],
   "amostras": [
     {
-      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/Ice/Hub/alwayson.rm2",
-      "sha256": "bb8786936e8247a7e1b45e3ee5d427ac95d2485a2dcace37e1be0f61bd881f0c",
+      "caminho": "projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/Earth/Hub/beach.sm2",
+      "sha256": "0c1416e05843aadb7e612094c2282028fe67126013bc30ac874aca3a54c2e77b",
       "origem": "real",
       "ok": true,
-      "saidas": 0,
+      "saidas": 268,
       "erro": null,
-      "tempo_s": 1.453
-    },
-    {
-      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/Ice/HighSeas/gpa02.sm2",
-      "sha256": "c29eddd0d6d3f6177b47bbc88a16fb94f062918ffa637e6c46242c454611619b",
-      "origem": "real",
-      "ok": true,
-      "saidas": 77,
-      "erro": null,
-      "tempo_s": 2.546
-    },
-    {
-      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/school/Crash/crlib.sm2",
-      "sha256": "7e94b9e64e2e1fbbf99f989037def99cb2e1513836b74f7a0a30e3880638d7b0",
-      "origem": "real",
-      "ok": true,
-      "saidas": 79,
-      "erro": null,
-      "tempo_s": 3.843
-    },
-    {
-      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/Earth/Hub/pier.rm2",
-      "sha256": "b6f94e5fff0eee4d708c5afca821098be7dde4117a09f006d1c0a5117a493651",
-      "origem": "real",
-      "ok": true,
-      "saidas": 135,
-      "erro": null,
-      "tempo_s": 3.424
-    },
-    {
-      "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/build/extraido/i_1a715c410ee9e317/Levels/AltEarth/Core/throne.rm2",
-      "sha256": "ecab3de0ac1846e91f70f39ab6e926c2a6776d7bbfa15d91882a7a6c3e7ef29a",
-      "origem": "real",
-      "ok": true,
-      "saidas": 578,
-      "erro": null,
-      "tempo_s": 7.437
+      "tempo_s": 3.976
     },
     {
       "caminho": "/workspaces/codespaces-blank/CEW/projects/crash-twinsanity/conversores/tt/amostras/demo.rm2",
@@ -63,14 +27,14 @@
       "ok": true,
       "saidas": 1,
       "erro": null,
-      "tempo_s": 1.481
+      "tempo_s": 1.274
     }
   ],
   "verificacoes": [
     {
       "id": "executa",
       "aprovado": true,
-      "detalhes": "6/6 amostras convertidas"
+      "detalhes": "2/2 amostras convertidas"
     },
     {
       "id": "esquema",
