@@ -14,7 +14,7 @@ Estrutura (little-endian), conferida em Levels/Earth/Hub/beach.rm2 e Startup/Def
   O id do asset no manifesto: assets/modelos/<arquivo>-[skin_]<id hex>-<hash>.glb (id = id do modelo).
 
 Limites: partes rigidas de um OGI com varias juntas saem sem a transformacao da junta (posicao relativa
-ainda nao decodificada); skins saem na pose de ligacao (sem esqueleto/animacao).
+ainda nao aplicada). Skins: desde a v1.7 do rm2_to_web o GLB traz o esqueleto do OGI e as animacoes do objeto.
 Uso: python twinsanity_objetos_modelos.py <fase.rm2> <Default.rm2> <asset_manifest.json> <saida.json>
 """
 

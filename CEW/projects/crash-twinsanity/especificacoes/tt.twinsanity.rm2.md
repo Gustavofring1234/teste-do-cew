@@ -61,13 +61,37 @@ alfa vai de 0..0x80 para 0..255.
   n == n_sub do modelo em 3217/3217 casos. Material: id da textura em (tamanho - 8) (3036/3072).
 - Evidencia: glTF Validator 0 erros nos 19 737 GLB; render com textura (Crash girando, nave, rochas).
 
-## Skins (graficos/4) — confirmada para geometria, pesos lidos mas ainda nao exportados
+## Skins (graficos/4) — confirmada, com esqueleto e pesos (v1.7, 2026-11-29)
 - u32 n_sub; por sub: u32 id do material, u32 tamanho, u32 n_vertices, DMA tag + VIF.
-- V2-32 em +2: (escala_pos, escala_uv) = (2^-14, 2^-11). STMOD 1 com STROW zerado.
-- +3 V4-16 posicao * escala_pos; +4 V4-16 UV * escala_uv; +6 V4-8 RGBA;
-  +5 V4-32: 3 pesos float (indice do osso * 4 nos 8 bits baixos de cada float) e u32 (bit 15 = ADC, bits baixos = n pesos).
-- Exportadas como GLB estatico na pose de ligacao: Crash, gaivota, javali, etc. (169/169 skins com tamanho coerente).
-- Falta: esqueleto (ossos/pose) e animacoes; blend skins (graficos/5).
+- V2-32 em +2: (escala_pos, escala_uv) (Crash: 9,0019e-5 e 2^-11).
+- **STMOD 1 + STROW antes do UNPACK da posicao**: o STROW e somado ao inteiro de 16 bits (Crash: STROW = (0, 5275, 0, 0),
+  y + 5275 * 9,0019e-5 = +0,4749 m). Ate a v1.6 isso era ignorado e as skins saiam 0,47 m abaixo; conferido: com a
+  soma a malha do Crash bate com a caixa do OGI (y de -0,004 a 1,950).
+- +3 V4-16 posicao (+ STROW) * escala_pos; +4 V4-16 UV * escala_uv; +6 V4-8 RGBA;
+  +5 V4-32: 3 pesos float (bits baixos: indice da junta * 4; o peso e o float com os 8 bits baixos zerados)
+  e u32 (bit 15 = ADC, bits 0-7 = n de pesos usados). Os pesos usados somam 1 (2961/2961 vertices do Crash).
+- O indice da junta e o indice no OGI que referencia a skin (Crash: 1..50; as 3 pontas 16, 18, 20 nao tem peso).
+
+## OGI (codigo 10/3) — juntas confirmadas
+- 16 bytes: [0] n juntas, [1] n pontos de saida, [2] n juntas de reacao, [6] tem skin; 2 vec4 (caixa min/max).
+- n juntas x 100 bytes: u32 indice de reacao (255 = nenhum), u32 indice, u32 pai (255 = raiz), u32 n filhos, u32 ?,
+  vec4 T1 (translacao local), vec4 T2 (posicao mundial na ligacao), quat Q1 (rotacao local na ligacao),
+  quat Q2 (rotacao mundial na ligacao), quat Q3 (base das rotacoes aditivas); quaternions em (x, y, z, w).
+- Conferido nas 51 juntas do Crash: T2 = T2(pai) + Q2(pai)*T1 (erro 0) e Q2 = Q2(pai)*Q1 (erro < 2e-6).
+- Depois: pontos de saida (u32 junta, u32 id, matriz 4x4), matrizes por junta de reacao, ids de skin/modelos, colisao.
+
+## Animacoes (codigo 10/2) — confirmada (v1.7)
+- u32 bits (fps = bits >> 18 & 0x1f; 25 no Crash), u32 empacotado (juntas = & 0x7f, estaticos = (>> 10 & 0xffe) / 2,
+  componentes por quadro = >> 22), u16 n quadros.
+- Juntas x 8 bytes: u16 flags (0x1000 = rotacao aditiva), u16 mascara de 9 canais (Tx Ty Tz Rx Ry Rz Sx Sy Sz;
+  bit 1 = valor estatico), u16 indice do primeiro estatico, s16 indice do primeiro animado no quadro.
+- Estaticos s16, depois quadros x componentes s16. T e S: 4096 = 1,0; R: 4096 = volta; R = Rz * Ry * Rx.
+- Rotacao aditiva: local = Q3 * R. Conferido: Q3^-1 * Q1 = R do quadro de ligacao (junta 5: Rx 2048 vs 2047).
+- Ligacao com o objeto (10/0): a 1a lista sao OGIs por slot, a 2a lista sao animacoes por slot (mesmo tamanho).
+- Evidencia: skinning do Crash/caranguejo/gaivota/macaco/minhoca com estiramento de aresta p99 mediano 1,6-2,0x
+  (antes da correcao do STROW: 5,6x); imagens de conferencia do agente.
+- Fonte cruzada: Twinsanity Editor (Smartkin, MIT), Animation.cs e GraphicsInfo.cs. Nao decodificado: bloco facial
+  (depois dos quadros em algumas animacoes) e as graficos/5 (blend skins).
 
 ## Posicionamento do cenario (.sm2 secao 0) — confirmada
 - Grupos: n caixas (vec4 min + raio, vec4 max + 0), n ids de modelo rigido consecutivos, n matrizes 4x4 float

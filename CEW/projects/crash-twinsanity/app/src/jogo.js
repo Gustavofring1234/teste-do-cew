@@ -2,6 +2,7 @@
 // ao nucleo (src/nucleo/jogador.js) onde estao o chao e as paredes, com raios contra a malha da fase.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as clonarComEsqueleto } from 'three/addons/utils/SkeletonUtils.js';
 import { carregarManifesto, estado, pronto, Audio } from './manifesto.js';
 import { CORES } from './cena.js';
 import { criarLacoFixo } from './nucleo/laco.js';
@@ -192,7 +193,10 @@ async function iniciar() {
     const ids = (v?.modelos || []).map((m) => m.asset_id).filter(Boolean);
     if (!ids.length) return null;
     const grupo = new THREE.Group();
-    for (const cena3d of await Promise.all(ids.map(glb))) grupo.add(cena3d.clone(true));
+    // SkeletonUtils.clone: skins com esqueleto (OGI) precisam de ossos proprios em cada copia
+    for (const cena3d of await Promise.all(ids.map(glb))) grupo.add(clonarComEsqueleto(cena3d));
+    grupo.updateMatrixWorld(true);
+    grupo.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.update(); });  // caixa da skin usa as matrizes dos ossos
     const caixa = new THREE.Box3().setFromObject(grupo);
     const pe = new THREE.Group();
     grupo.position.y = -caixa.min.y;

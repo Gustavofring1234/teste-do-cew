@@ -370,3 +370,35 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
 4. Scripts/IA dos inimigos da praia + caixas e frutas (item 3).
 5. Cutscenes e telas de carregamento (item 4).
 6. Perigos, sons, HUD, constantes reais; depois os outros mundos.
+
+---
+
+## Skill 10 — Atualizacao 8 (2026-11-29) — esqueleto e animacoes (item 1 do plano)
+
+### Feito
+- **Esqueleto do OGI (10/3) decodificado**: juntas de 100 bytes (pai, T1 local, T2 mundial, Q1 local, Q2 mundial, Q3 base
+  aditiva). Conferido no Crash (51 juntas): T2 = T2(pai) + Q2(pai)*T1 e Q2 = Q2(pai)*Q1, erro < 2e-6.
+- **Animacoes (10/2) decodificadas**: cabecalho empacotado (juntas/estaticos/componentes), mascara de 9 canais
+  (T, R, S), ponto fixo 4.12, rotacao 4096 = volta com R = Rz*Ry*Rx, flag 0x1000 = aditiva (local = Q3*R).
+  Prova: Q3^-1*Q1 = R do quadro de ligacao (junta 5: 2048 vs 2047). Slots do objeto (10/0): lista 1 = OGI por slot,
+  lista 2 = animacao por slot.
+- **Bug antigo das skins corrigido**: o VIF usa STMOD 1 + STROW (Crash: y + 5275) antes do UNPACK da posicao; o conversor
+  ignorava e todas as skins saiam deslocadas (Crash 0,47 m abaixo). Agora a malha bate com a caixa do OGI.
+- **Conversor** `twinsanity_rm2_to_web.py` v1.7 + modulo novo `conversores/tt/twinsanity_esqueleto.py`: GLB da skin com
+  `skin` glTF (juntas, matrizes inversas de ligacao, JOINTS_0/WEIGHTS_0) e um clipe por animacao do objeto
+  (`anim_<id>`, extras: objeto, slot, quadros, fps). 721 skins republicadas no manifesto (hash/tamanho/metadados):
+  **294 com esqueleto, 7.629 clipes**; 427 ficam estaticas (nenhum OGI do proprio .rm2 aponta para elas).
+  glTF Validator: 0 erros / 0 avisos nos 721. Tamanho: 96 MB -> 618 MB. Backup do manifesto anterior no scratchpad.
+- **Validacao do skinning**: estiramento de aresta (posada/ligacao) p99 mediano 1,6x (Crash), 1,6-2,0x (macaco, gaivota,
+  caranguejo, minhoca); antes da correcao do STROW, 5,6x. Fora da curva: `anim_1059` (Crash) e `anim_300` (minhoca)
+  - provavel escala/efeito especial; conferir.
+- **Visualizador**: seletor de animacoes nos modelos com esqueleto (`#animacoes`, `__CEW_ESTADO.animacao`).
+- **Jogo**: modelos clonados com `SkeletonUtils.clone` (sem isso as skins com esqueleto quebrariam); continuam na pose de ligacao.
+- Testes: nucleo 9/9; Playwright 5 aprovados (2 `fixme`). **Atencao**: o Playwright usa `vite preview` (pasta `dist/`);
+  o `dist/` antigo (21/11) fazia os testes rodarem a versao velha e foi apagado. Rodar com `npx vite --port 4173` aberto
+  (o config reaproveita o servidor) ou fazer `vite build` (copia ~1 GB).
+
+### Falta (item 1)
+- **Estado -> animacao**: nao se sabe qual slot e ocioso/andar/pular. Pela inspecao: `anim_499`/`anim_0` parecem ocioso,
+  `anim_2` corrida, `anim_14` cambalhota - so chute; a ligacao certa vem dos scripts (10/1, `COM_CRASH_IDLE`...).
+- Bloco facial depois dos quadros e graficos/5 (blend skins); partes rigidas presas a juntas (OGI com modelos rigidos).

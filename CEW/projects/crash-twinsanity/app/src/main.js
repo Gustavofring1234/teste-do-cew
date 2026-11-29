@@ -76,6 +76,8 @@ sol.position.set(3, 5, 2);
 cena.add(sol);
 const gltf = new GLTFLoader();
 let atual = null;
+let mixer = null;  // animacoes do modelo aberto (skins com esqueleto do OGI e clipes da secao 10/2)
+const relogio = new THREE.Clock();
 
 // O PS2 desenhava com a luz ja "assada" nas cores dos vertices (0x80 = 1,0): material sem iluminacao,
 // textura x cor do vertice, e o mais fiel.
@@ -129,17 +131,41 @@ function liberar(obj) {
   });
 }
 
+function seletorAnimacoes(clipes) {
+  $('animacoes')?.remove();
+  mixer = null;
+  if (!clipes.length) return;
+  mixer = new THREE.AnimationMixer(atual);
+  const sel = document.createElement('select');
+  sel.id = 'animacoes';
+  sel.title = 'animacoes do objeto (secao 10/2 do .rm2)';
+  sel.add(new Option(`pose de ligacao (${clipes.length} animacoes)`, ''));
+  for (const c of clipes) {
+    const x = c.userData || {};
+    sel.add(new Option(`${c.name} — slot ${x.slot ?? '?'}, ${x.quadros ?? '?'} quadros a ${x.fps ?? '?'} fps`, c.name));
+  }
+  sel.onchange = () => {
+    mixer.stopAllAction();
+    const c = clipes.find((k) => k.name === sel.value);
+    if (c) mixer.clipAction(c).play();
+    estado({ animacao: sel.value || null });
+  };
+  $('cena').appendChild(sel);
+}
+
 async function mostrarModelo(m, a) {
   const g = await gltf.loadAsync(m.url(a));
   if (atual) { cena.remove(atual); liberar(atual); }
   atual = g.scene;
+  seletorAnimacoes(g.animations);
   semLuz(atual);
   cena.add(atual);
   const { tam } = enquadrar(atual);
   const md = a.metadados || {};
   $('info').textContent = `${a.caminho_web.split('/').pop()} — ${md.vertices ?? '?'} vertices, ${md.triangulos ?? '?'} triangulos — ` +
-    `${tam.x.toFixed(2)} x ${tam.y.toFixed(2)} x ${tam.z.toFixed(2)}`;
-  estado({ modelo: a.id });
+    `${tam.x.toFixed(2)} x ${tam.y.toFixed(2)} x ${tam.z.toFixed(2)}` +
+    (g.animations.length ? ` — esqueleto com ${md.extras?.juntas ?? '?'} juntas` : '');
+  estado({ modelo: a.id, animacoes: g.animations.length });
 }
 
 // Cena do CEW: geometria (cena.glb do .sm2) + cada objeto da fase no lugar, colorido pela categoria
@@ -177,6 +203,7 @@ async function mostrarCena(m, aCenaCew, aGlb) {
   const g = aGeo ? await gltf.loadAsync(m.url(aGeo)) : null;
   if (atual) { cena.remove(atual); liberar(atual); }
   atual = new THREE.Group();
+  seletorAnimacoes([]);
   marcadores = [];
   if (g) { semLuz(g.scene); atual.add(g.scene); }
   const grupos = new Map();
@@ -245,7 +272,9 @@ function cenaDoGrupo(chave) {
 }
 
 renderer.setAnimationLoop(() => {
+  const dt = relogio.getDelta();
   if (!elCena.classList.contains('oculto')) {
+    if (mixer) mixer.update(dt);
     controles.update();
     renderer.render(cena, camera);
   }

@@ -23,7 +23,7 @@ Estrutura (little-endian), detalhes em especificacoes/tt.twinsanity.rm2.md:
   graficos/4 skins (personagens): u32 n_sub; por sub: u32 id do material, u32 tamanho, u32 n_vertices, dados VIF.
     +3 V4-16 posicao * escala (V2-32 em +2: escala_pos, escala_uv), +4 V4-16 UV * escala_uv,
     +5 V4-32: 3 pesos float com o indice do osso nos bits baixos e u32 (bit 15 = ADC, resto = n pesos),
-    +6 V4-8 RGBA. Exportadas na pose de ligacao (sem esqueleto/animacao por enquanto).
+    +6 V4-8 RGBA. STROW com STMOD 1 somado a posicao. v1.7: esqueleto do OGI (10/3) + clipes (10/2) no GLB.
   .sm2 secao 0 (posicionamento do cenario): grupos com n caixas (min+raio, max), n ids de modelo rigido
     consecutivos e n matrizes 4x4 float (linha a linha, translacao em [12..14], [15] = 1). Saem cena/cena.json
     e cena/cena.glb (um no por instancia, matriz decomposta em TRS com rotacao ortonormalizada).
@@ -59,12 +59,20 @@ from pathlib import Path
 from converters.comum.gltf import ConstrutorGltf
 from converters.comum.imagem import Imagem, png_bytes
 
+try:
+    from . import twinsanity_esqueleto as esq
+except ImportError:  # rodando como script: o modulo irmao esta na mesma pasta
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("twinsanity_esqueleto", str(Path(__file__).with_name("twinsanity_esqueleto.py")))
+    esq = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(esq)
+
 INFO = {
     "arquivo": "projeto:conversores/tt/twinsanity_rm2_to_web.py",
     "descricao": "Extrai texturas (PNG) e modelos rigidos (GLB com texturas embutidas) de um .rm2 do Crash Twinsanity (PS2).",
     "formatos_entrada": ["tt.twinsanity.rm2", "tt.twinsanity.sm2"],
     "destino": "glb",
-    "versao": "1.6",
+    "versao": "1.7",
     "papel": "conversor",
 }
 
@@ -208,10 +216,12 @@ ADC = 0x8000
 MAX_VERTICES = 200000
 
 
-def _unpacks_vif(r: LeitorBinario, ini: int, fim: int) -> list[list[tuple[int, int, int, int]]]:
-    """Lotes (ate cada MSCAL) de UNPACKs: (endereco & 0x3ff, formato vn*16+vl, quantidade, offset dos dados)."""
+def _unpacks_vif(r: LeitorBinario, ini: int, fim: int, linhas: dict[int, tuple[int, ...]] | None = None) -> list[list[tuple[int, int, int, int]]]:
+    """Lotes (ate cada MSCAL) de UNPACKs: (endereco & 0x3ff, formato vn*16+vl, quantidade, offset dos dados).
+    Se `linhas` for dado, recebe offset dos dados -> STROW (4 inteiros) dos UNPACKs feitos com STMOD 1 (soma)."""
     lotes: list[list[tuple[int, int, int, int]]] = [[]]
     p = ini
+    stmod, strow = 0, (0, 0, 0, 0)
     while p + 4 <= fim:
         v = r.u32_em(p)
         cmd, num, imm = (v >> 24) & 0x7F, (v >> 16) & 0xFF, v & 0xFFFF
@@ -223,8 +233,15 @@ def _unpacks_vif(r: LeitorBinario, ini: int, fim: int) -> list[list[tuple[int, i
             r.conferir(p, tam, "dados de UNPACK")
             exigir(p + tam <= fim, "UNPACK passa do fim do submodelo")
             lotes[-1].append((imm & 0x3FF, vn * 16 + vl, n, p))
+            if linhas is not None and stmod == 1 and any(strow):
+                linhas[p] = strow
             p += tam
+        elif cmd == 0x05:  # STMOD
+            stmod = imm & 3
         elif cmd in (0x30, 0x31):  # STROW/STCOL
+            if cmd == 0x30:
+                r.conferir(p, 16, "STROW")
+                strow = struct.unpack_from("<4i", r.bytes_em(p, 16))
             p += 16
         elif cmd == 0x20:  # STMASK
             p += 4
@@ -291,9 +308,12 @@ def decodificar_skin_sub(r: LeitorBinario, ini: int, fim: int) -> dict:
     pos: list[tuple[float, float, float]] = []
     uv: list[tuple[float, float]] = []
     cor: list[tuple[float, float, float, float]] = []
+    juntas: list[tuple[int, int, int, int]] = []
+    pesos: list[tuple[float, float, float, float]] = []
     tri: list[int] = []
     esc_pos, esc_uv = 1 / 16384, 1 / 2048
-    for lote in _unpacks_vif(r, ini + 16, fim):
+    linhas: dict[int, tuple[int, ...]] = {}
+    for lote in _unpacks_vif(r, ini + 16, fim, linhas):
         for a, fmt, n, o in lote:
             if a == 2 and fmt == 0x20 and n == 1:  # V2-32: escalas
                 e1, e2 = struct.unpack_from("<2f", r.bytes_em(o, 8))
@@ -305,8 +325,10 @@ def decodificar_skin_sub(r: LeitorBinario, ini: int, fim: int) -> dict:
         n = campos[3][1]
         exigir(len(pos) + n <= MAX_VERTICES, "vertices demais")
         base = len(pos)
+        lx, ly, lz, _lw = linhas.get(campos[3][2], (0, 0, 0, 0))  # STMOD 1: STROW somado ao inteiro (ex.: Crash y + 5275)
         for k in range(n):
             x_, y_, z_, _w = struct.unpack_from("<4h", r.bytes_em(campos[3][2] + 8 * k, 8))
+            x_, y_, z_ = x_ + lx, y_ + ly, z_ + lz
             pos.append((x_ * esc_pos, y_ * esc_pos, z_ * esc_pos))
             if 4 in campos and campos[4][0] == 0x41 and k < campos[4][1]:
                 s_, t_ = struct.unpack_from("<2h", r.bytes_em(campos[4][2] + 8 * k, 4))
@@ -318,12 +340,25 @@ def decodificar_skin_sub(r: LeitorBinario, ini: int, fim: int) -> dict:
             else:
                 cor.append((1.0, 1.0, 1.0, 1.0))
             adc = False
+            ji, pi = [0, 0, 0, 0], [0.0, 0.0, 0.0, 0.0]
             if 5 in campos and campos[5][0] == 0x40 and k < campos[5][1]:
-                adc = bool(r.u32_em(campos[5][2] + 16 * k + 12) & ADC)
+                o5 = campos[5][2] + 16 * k
+                adc = bool(r.u32_em(o5 + 12) & ADC)
+                for c in range(min(3, r.u32_em(o5 + 12) & 0xFF)):
+                    u = r.u32_em(o5 + 4 * c)
+                    ji[c] = (u & 0xFF) >> 2
+                    pi[c] = max(0.0, struct.unpack("<f", struct.pack("<I", u & 0xFFFFFF00))[0])
+            soma = sum(pi)
+            if soma > 0:
+                pi = [w / soma for w in pi]
+            else:
+                ji, pi = [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]
+            juntas.append(tuple(ji))
+            pesos.append(tuple(pi))
             if k >= 2 and not adc:
                 i = base + k
                 tri += [i - 2, i - 1, i] if k % 2 == 0 else [i - 1, i - 2, i]
-    return {"pos": pos, "uv": uv, "nor": _normais_suaves(pos, tri), "cor": cor, "tri": tri}
+    return {"pos": pos, "uv": uv, "nor": _normais_suaves(pos, tri), "cor": cor, "tri": tri, "juntas": juntas, "pesos": pesos}
 
 
 def decodificar_skin(x: bytes) -> tuple[list[dict], list[int]]:
@@ -358,9 +393,13 @@ def _normal(v: tuple[float, float, float]) -> tuple[float, float, float]:
     return (v[0] / m, v[1] / m, v[2] / m) if m > 1e-6 else (0.0, 1.0, 0.0)
 
 
-def montar_glb(nome: str, subs: list[dict], mats: list[int], materiais: dict[int, bytes], pngs: dict[int, tuple[bytes, bool]]) -> bytes:
+def montar_glb(nome: str, subs: list[dict], mats: list[int], materiais: dict[int, bytes], pngs: dict[int, tuple[bytes, bool]],
+               esqueleto: list[dict] | None = None, animacoes: list[tuple[str, dict, dict]] | None = None) -> bytes:
     g = ConstrutorGltf("CEW crash-twinsanity")
     tex_idx: dict[int, int] = {}
+    skin = nos_juntas = None
+    if esqueleto:
+        skin, nos_juntas = esq.adicionar_esqueleto(g, esqueleto, nome)
     for k, s in enumerate(subs):
         if not s["tri"]:
             continue
@@ -384,8 +423,15 @@ def montar_glb(nome: str, subs: list[dict], mats: list[int], materiais: dict[int
             "TEXCOORD_0": g.accessor_float(s["uv"], "VEC2"),
             "COLOR_0": g.accessor_float(s["cor"], "VEC4"),
         }
+        if skin is not None:
+            atrib["JOINTS_0"] = esq.accessor_juntas(g, s["juntas"])
+            atrib["WEIGHTS_0"] = g.accessor_float(s["pesos"], "VEC4")
         malha = g.malha(f"{nome}_{k}", atrib, g.accessor_indices(s["tri"]), mat)
-        g.no(f"{nome}_{k}", malha)
+        no = g.no(f"{nome}_{k}", malha)
+        if skin is not None:
+            g.doc["nodes"][no]["skin"] = skin
+    for rotulo, anim, extras in animacoes or []:
+        esq.adicionar_animacao(g, rotulo, anim, esqueleto, nos_juntas, extras)
     return g.glb()
 
 
@@ -506,6 +552,72 @@ def montar_cena(nome: str, inst: list, modelos_rig: dict[int, tuple[list[dict], 
         if filhos:
             g.doc["nodes"][pai]["children"] = filhos
     return g.glb()
+
+
+def _listas_objeto(x: bytes) -> tuple[str, list[list[int]]] | None:
+    """Nome e as duas primeiras listas de um objeto (10/0): ids de OGI e ids de animacao por slot."""
+    if len(x) < 16:
+        return None
+    n = int.from_bytes(x[12:16], "little")
+    if not 0 < n < 256 or 16 + n + 4 > len(x):
+        return None
+    nome, p = x[16 : 16 + n].decode("latin-1"), 16 + n
+    ns = int.from_bytes(x[p : p + 4], "little")
+    p += 4 + 4 * ns
+    listas = []
+    for _ in range(2):
+        if ns > 256 or p + 4 > len(x):
+            break
+        k = int.from_bytes(x[p : p + 4], "little")
+        if k > 512 or p + 4 + 2 * k > len(x):
+            break
+        listas.append(list(struct.unpack_from(f"<{k}H", x, p + 4)))
+        p += 4 + 2 * k
+    return nome, listas
+
+
+def esqueletos_das_skins(topo: dict[int, bytes], skins: set[int]) -> dict[int, tuple[list[dict], list[tuple[str, dict, dict]]]]:
+    """skin -> (juntas do OGI que a usa, animacoes dos objetos que usam esse OGI com o mesmo n de juntas)."""
+    if ID_CODIGO_RM2 not in topo:
+        return {}
+    try:
+        cod = secoes(topo[ID_CODIGO_RM2], "codigo")
+        ogis = dict(itens(cod[3], "OGIs")) if 3 in cod else {}
+        anims = dict(itens(cod[2], "animacoes")) if 2 in cod else {}
+        objetos = [(oid, _listas_objeto(x)) for oid, x in itens(cod[ID_OBJETOS], "objetos")] if ID_OBJETOS in cod else []
+    except ErroFormato:
+        return {}
+    skin_ogis: dict[int, list[int]] = {}
+    for gid, x in ogis.items():
+        for o in range(0, len(x) - 3, 4):
+            u = int.from_bytes(x[o : o + 4], "little")
+            if u in skins:
+                skin_ogis.setdefault(u, []).append(gid)
+                break
+    cache: dict[int, dict | None] = {}
+    saida = {}
+    for sid, gids in skin_ogis.items():
+        juntas = next((j for j in (esq.ler_juntas(ogis[g]) for g in gids) if j), None)
+        if not juntas:
+            continue
+        lista, vistos = [], set()
+        for oid, lo in objetos:
+            if not lo or len(lo[1]) < 2 or not set(gids) & set(lo[1][0]):
+                continue
+            nome, (l_ogi, l_anim) = lo[0], lo[1][:2]
+            for slot, aid in enumerate(l_anim):
+                if aid == 0xFFFF or aid in vistos or aid not in anims:
+                    continue
+                if aid not in cache:
+                    cache[aid] = esq.ler_animacao(anims[aid])
+                a = cache[aid]
+                if a is None or len(a["juntas"]) != len(juntas):
+                    continue
+                vistos.add(aid)
+                lista.append((f"anim_{aid}", a, {"animacao": aid, "objeto": nome.rsplit("|", 1)[-1], "slot": slot,
+                                                   "quadros": len(a["quadros"]), "fps": a["fps"]}))
+        saida[sid] = (juntas, lista)
+    return saida
 
 
 def nomes_objetos(topo: dict[int, bytes]) -> dict[int, str]:
@@ -670,17 +782,26 @@ def converter(dados: bytes, esc: Escritor, opcoes: dict) -> dict:
     skins_ok = 0
     if ID_SKINS in graf and ID_MATERIAIS in graf:
         materiais = dict(itens(graf[ID_MATERIAIS], "materiais"))
-        for sid, x in itens(graf[ID_SKINS], "skins"):
+        lista_skins = itens(graf[ID_SKINS], "skins")
+        esqueletos = esqueletos_das_skins(topo, {sid for sid, _ in lista_skins}) if gid == ID_GRAFICOS_RM2 else {}
+        for sid, x in lista_skins:
             try:
                 subs, mats = decodificar_skin(x)
                 exigir(any(s["tri"] for s in subs), "skin sem triangulos")
-                glb = montar_glb(f"skin_{sid:08x}", subs, mats, materiais, pngs)
+                juntas, anims = esqueletos.get(sid, (None, []))
+                if juntas and max((j for s in subs for v in s["juntas"] for j in v), default=0) >= len(juntas):
+                    esc.avisar(f"skin {sid:#010x}: indice de osso alem das {len(juntas)} juntas do OGI; sai sem esqueleto")
+                    juntas, anims = None, []
+                glb = montar_glb(f"skin_{sid:08x}", subs, mats, materiais, pngs, juntas, anims)
             except (ErroFormato, struct.error) as e:
                 esc.avisar(f"skin {sid:#010x}: {e}")
                 continue
             nv = sum(len(s["pos"]) for s in subs)
             nt = sum(len(s["tri"]) // 3 for s in subs)
-            esc.gravar(f"modelos/skin_{sid:08x}.glb", glb, "modelo", "glb", {"vertices": nv, "triangulos": nt, "extras": {"skin": True, "pose": "ligacao"}})
+            extras = {"skin": True, "pose": "ligacao"}
+            if juntas:
+                extras.update({"juntas": len(juntas), "animacoes": len(anims)})
+            esc.gravar(f"modelos/skin_{sid:08x}.glb", glb, "modelo", "glb", {"vertices": nv, "triangulos": nt, "extras": extras})
             skins_ok += 1
     n_obj = 0
     if gid == ID_GRAFICOS_RM2:
