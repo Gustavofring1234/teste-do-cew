@@ -213,15 +213,31 @@ async function iniciar() {
   const geoItem = new THREE.BoxGeometry(0.5, 0.5, 0.5);
   const geoMarca = new THREE.OctahedronGeometry(0.3);
   const resumoCenas = {};
+  // criaturas: loop do 1o DoAnim do script do slot 0 (script inicial do objeto, dados/scripts/<pedaco>.json);
+  // sem DoAnim nesse script (ex.: caranguejo) a criatura fica na pose de ligacao
+  const mixersCriaturas = [];
+  let criaturasAnimadas = 0;
+  const animarCriatura = (m, scriptsObj) => {
+    const d = scriptsObj?.scripts.find((x) => x.slot === 0)?.doanim.find((k) => k.animacoes.length);
+    const clipe = d && m.userData.clipes.find((c) => c.name === `anim_${d.animacoes[0]}`);
+    if (!clipe) return;
+    const mx = new THREE.AnimationMixer(m);
+    const acao = mx.clipAction(clipe);
+    acao.play();
+    acao.time = Math.random() * clipe.duration;   // fora de fase entre criaturas iguais
+    mixersCriaturas.push(mx);
+    criaturasAnimadas++;
+  };
   const pVec = new THREE.Vector3(), qPeca = new THREE.Quaternion(), qEnt = new THREE.Quaternion();
   await Promise.all(pecas.filter((p) => !p.chunk.endsWith('\\alwayson')).map(async (p) => {
     const raiz = p.chunk === CHUNK_RAIZ;
     const idCena = ligacoes.chunks[p.chunk]?.cena_asset_id;
     if (!idCena) return;
     const nome = p.chunk.split('\\').pop();
-    const [dados, vinculos] = await Promise.all([
+    const [dados, vinculos, scriptsPeca] = await Promise.all([
       raiz ? cenaDados : json(manifesto.url(manifesto.get(idCena))),
       raiz ? vinculosRaiz : json(`./dados/objetos/${nome}.json`).then((d) => d.objetos).catch(() => ({})),
+      json(`./dados/scripts/${nome}.json`).then((d) => d.objetos).catch(() => ({})),
     ]);
     const M = new THREE.Matrix4().fromArray(p.matriz);
     qPeca.setFromRotationMatrix(M);
@@ -237,6 +253,7 @@ async function iniciar() {
         m.position.copy(pos);
         m.quaternion.copy(qPeca);
         if (e.rotacao) m.quaternion.multiply(qEnt.set(...e.rotacao));
+        if (m.userData.clipes.length) animarCriatura(m, scriptsPeca[String(e.propriedades?.objeto_id)]);
         comModelo++;
       } else {
         m = new THREE.Mesh(ehItem ? geoItem : geoMarca, new THREE.MeshBasicMaterial({ color: CORES[e.categoria] ?? 0xffffff }));
@@ -249,7 +266,7 @@ async function iniciar() {
     resumoCenas[dados.id_cena] = { entidades: dados.entidades.length, instanciadas, placeholders: instanciadas - comModelo, com_modelo: comModelo,
       por_categoria: dados.estatisticas?.por_categoria || {} };
   }));
-  estado({ cenas: resumoCenas });
+  estado({ cenas: resumoCenas, criaturas_animadas: criaturasAnimadas });
   const instanciadas = Object.values(resumoCenas).reduce((t, c) => t + c.instanciadas, 0);
 
   // ------------------------------------------------------------ jogador
@@ -386,7 +403,11 @@ async function iniciar() {
   let ultimo = performance.now();
   const quadro = (agora) => {
     laco.passo(agora - ultimo);
-    if (!pausado) animar(Math.min(0.1, (agora - ultimo) / 1000));
+    if (!pausado) {
+      const dtQuadro = Math.min(0.1, (agora - ultimo) / 1000);
+      animar(dtQuadro);
+      for (const mx of mixersCriaturas) mx.update(dtQuadro);
+    }
     ultimo = agora;
     corpo.position.set(j.x, j.y, j.z);
     // giro: com o clipe do original (COM_CRASH_SPIN, raiz gira em Y) o corpo so segue a guinada; sem ele, giro sintetico

@@ -431,3 +431,10 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   hoje usa o primeiro. Variacoes de ocio (363, 317...) nao tocam.
 - Proximo: interpretar condicoes/comandos para os inimigos da praia (caranguejo, minhoca, gaivota) e animar as criaturas
   em ocioso pelo script COM_*_DEFAULT/IDLE delas; aterrissagem (SOFT/HARD_LAND) quando o nucleo expuser o evento.
+
+### Atualizacao 9b — criaturas animadas
+- Cada criatura com esqueleto toca em loop o 1o DoAnim do script do slot 0 (script inicial do objeto; fase fora de
+  sincronia entre iguais). Na montagem da praia: **45 criaturas animadas** (minhoca 298, gaivota 882, macaco 640,
+  peixes 1197/1198). Caranguejo: o script inicial (COM_GLOBAL_CRAB_START) nao tem DoAnim -> segue na pose de ligacao.
+- `__CEW_ESTADO.criaturas_animadas`; o marco `abre` exige > 0. Playwright 5 aprovados (2 `fixme`).
+- Para testar: `cd app && npx vite --host 0.0.0.0 --port 5173` -> `/jogo.html` (no Codespace, porta 5173 encaminhada).

@@ -17,5 +17,6 @@ test('marco abre', async ({ page }) => {
   expect(e.modelo_jogador, 'o modelo do Crash nao carregou').toBe('skin');
   expect(e.mapa?.pecas, 'a montagem da fase nao carregou os pedacos vizinhos').toEqual(expect.arrayContaining(['beach', 'huba', 'hubc', 'bossarea', 'alwayson']));
   expect(e.mapa.pecas, 'o barco (transicao) nao deve entrar na montagem estatica').not.toContain('hubboat1');
+  expect(e.criaturas_animadas, 'nenhuma criatura animada pelo script inicial (dados/scripts)').toBeGreaterThan(0);
   expect(obs.assets.size, 'nenhum asset do manifesto foi requisitado').toBeGreaterThan(0);
 });

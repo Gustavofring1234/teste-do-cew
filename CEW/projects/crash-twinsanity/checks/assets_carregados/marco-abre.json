@@ -114,6 +114,15 @@
     "dados/objetos/hubd.json",
     "dados/objetos/pier.json",
     "dados/objetos/totemex.json",
-    "dados/scripts/beach.json"
+    "dados/scripts/beach.json",
+    "dados/scripts/bossarea.json",
+    "dados/scripts/docent.json",
+    "dados/scripts/highpath.json",
+    "dados/scripts/huba.json",
+    "dados/scripts/hubb.json",
+    "dados/scripts/hubc.json",
+    "dados/scripts/hubd.json",
+    "dados/scripts/pier.json",
+    "dados/scripts/totemex.json"
   ]
 }
