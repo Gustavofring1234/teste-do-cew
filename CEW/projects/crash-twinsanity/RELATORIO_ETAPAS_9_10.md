@@ -486,3 +486,20 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   identicas e o three.js mistura em espaco linear (o GS mistura em gama); preset 2 e "blink" nao decodificados;
   comparar com capturas do jogo (SSIM, skill 06) quando houver referencias.
 - Depuracao: `__CEW_TESTE.oQueHa(nx, ny)`, `esconderMaterial(id)`, `ajustarMaterial(id, props)`, `amostrarPixel(x, y)`.
+
+### Atualizacao 11 — rosto do Crash, luz do cenario, ceu e camera do original
+- **Rosto (blend skins, graficos/5)**: decodificado (layout do BlendSkin.cs): base igual a skin (mesmo VIF, juntas e pesos)
+  + formas em V4-8 com sinal desde o byte 0 x escala por eixo. Entra no GLB da skin, com o mesmo esqueleto, e as formas
+  viram morph targets. Id da blend skin no OGI logo apos o da skin (depois de uma matriz 4x4 por junta). 94 skins com
+  rosto (Crash em todas as fases + outros). O Crash da praia: 47 submodelos, 15 formas, 173.128 bytes ate o fim.
+- **Luz do cenario** (`conversores/tt/twinsanity_cenario.py` -> `dados/cenario/*.json`): cabecalho do .sm2 (SceneryData.cs)
+  com ambiente (0,333), 2 direcionais (quente de cima, fria lateral) e pontuais. No jogo: luz por vertice =
+  ambiente + soma(cor * max(0, n.L)) x255/128 sobre a textura, em espaco gama como o GS (renderer sem sRGB). Areia: antes
+  (119,112,60), agora (189,158,42), referencia do usuario (191,152,85): R e G batem, B fica na metade (a conferir).
+  Luzes pontuais ainda nao aplicadas; personagens (skins) seguem sem luz.
+- **Ceu**: skydome do .sm2 (graficos/8 -> 8 modelos rigidos), desenhado antes de tudo e centrado na camera.
+- **Camera** (`--cameras` -> `dados/cameras/*.json`, Camera.cs): 28 zonas no hub (13 na praia) com pitch/yaw/distancia/
+  mistura (65536 = volta; 0xCDCDCDCD = padrao). No jogo: padrao 10 m / 30 graus (o mais comum nas zonas, provisorio);
+  dentro de uma zona, mistura para o pitch/distancia dela. Yaw da zona desligado ate confirmar a convencao
+  (`?cam_yaw=1`, `?cam_yaw_ajuste=graus`). Sub-cameras (trilho, spline, ponto...) nao usadas.
+- Playwright 6 aprovados (2 `fixme`); 721 skins validadas (glTF Validator 0 erros).

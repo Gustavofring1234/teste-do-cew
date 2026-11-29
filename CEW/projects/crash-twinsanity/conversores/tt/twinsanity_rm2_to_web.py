@@ -375,6 +375,42 @@ def decodificar_skin(x: bytes) -> tuple[list[dict], list[int]]:
     return subs, mats
 
 
+def decodificar_blend_skin(x: bytes) -> tuple[list[dict], list[int]]:
+    """Blend skin (graficos/5: rosto/boca dos personagens): u32 n modelos, u32 n formas; por modelo: u32 n sub, u32 material;
+    por sub: i32 tamanho, u32 n vertices, VIF igual ao da skin (posicao, UV, pesos/juntas, cor), 3 f32 escala das formas;
+    depois n formas x (i32 quadwords, u32 n vertices, blob: n x V4-8 com sinal desde o byte 0 = deslocamento * escala do eixo).
+    Layout do BlendSkin.cs do Twinsanity Editor; conferido no Crash (0xa0bff7c4: 4 modelos, 47 subs, 15 formas, ate o fim)."""
+    r = LeitorBinario(x, "little")
+    nm, nf = r.u32_em(0), r.u32_em(4)
+    contagem_plausivel(nm, 16, len(x), "modelos da blend skin")
+    contagem_plausivel(nf, 8, len(x), "formas da blend skin")
+    p, subs, mats = 8, [], []
+    for _ in range(nm):
+        nsub, mat = r.u32_em(p), r.u32_em(p + 4)
+        contagem_plausivel(nsub, 16, len(x), "subs da blend skin")
+        p += 8
+        for _ in range(nsub):
+            tam, nv = struct.unpack_from("<iI", r.bytes_em(p, 8))
+            r.conferir(p + 8, tam, "sub da blend skin")
+            sub = decodificar_skin_sub(r, p + 8, p + 8 + tam)
+            p += 8 + tam
+            esc = struct.unpack_from("<3f", r.bytes_em(p, 12))
+            p += 12
+            formas = []
+            for _ in range(nf):
+                q, nvf = struct.unpack_from("<iI", r.bytes_em(p, 8))
+                blob = r.bytes_em(p + 8, 16 * q)
+                p += 8 + 16 * q
+                exigir(nvf == len(sub["pos"]) and 4 * nvf <= len(blob), "forma com vertices diferentes da base")
+                # os deslocamentos comecam no byte 0 (com 28 vertices em 7 quadwords nao sobra espaco para cabecalho)
+                formas.append([tuple(struct.unpack_from("<b", blob, 4 * i + c)[0] * esc[c] for c in range(3)) for i in range(nvf)])
+            sub["formas"] = formas
+            subs.append(sub)
+            mats.append(mat)
+    exigir(p == len(x), "tamanho da blend skin nao confere")
+    return subs, mats
+
+
 def _normais_suaves(pos: list, tri: list[int]) -> list[tuple[float, float, float]]:
     acc = [[0.0, 0.0, 0.0] for _ in pos]
     for k in range(0, len(tri), 3):
@@ -394,16 +430,19 @@ def _normal(v: tuple[float, float, float]) -> tuple[float, float, float]:
 
 
 def montar_glb(nome: str, subs: list[dict], mats: list[int], materiais: dict[int, bytes], pngs: dict[int, tuple[bytes, bool]],
-               esqueleto: list[dict] | None = None, animacoes: list[tuple[str, dict, dict]] | None = None) -> bytes:
+               esqueleto: list[dict] | None = None, animacoes: list[tuple[str, dict, dict]] | None = None,
+               blend: tuple[list[dict], list[int]] | None = None) -> bytes:
     g = ConstrutorGltf("CEW crash-twinsanity")
     tex_idx: dict[int, int] = {}
     skin = nos_juntas = None
     if esqueleto:
         skin, nos_juntas = esq.adicionar_esqueleto(g, esqueleto, nome)
-    for k, s in enumerate(subs):
+    todos = list(zip(subs, mats + [None] * (len(subs) - len(mats))))
+    if blend:  # rosto (blend skin): mesmas juntas, formas viram morph targets
+        todos += list(zip(*blend))
+    for k, (s, mid) in enumerate(todos):
         if not s["tri"]:
             continue
-        mid = mats[k] if k < len(mats) else None
         mat = None
         if mid is not None and mid in materiais:
             x = materiais[mid]
@@ -426,7 +465,9 @@ def montar_glb(nome: str, subs: list[dict], mats: list[int], materiais: dict[int
         if skin is not None:
             atrib["JOINTS_0"] = esq.accessor_juntas(g, s["juntas"])
             atrib["WEIGHTS_0"] = g.accessor_float(s["pesos"], "VEC4")
-        malha = g.malha(f"{nome}_{k}", atrib, g.accessor_indices(s["tri"]), mat)
+        alvos = [{"POSITION": g.accessor_float(f, "VEC3", min_max=True)} for f in s.get("formas", [])] or None
+        malha = g.malha(f"{nome}_{k}", atrib, g.accessor_indices(s["tri"]), mat, alvos,
+                        [f"forma_{i}" for i in range(len(alvos))] if alvos else None)
         no = g.no(f"{nome}_{k}", malha)
         if skin is not None:
             g.doc["nodes"][no]["skin"] = skin
@@ -576,7 +617,7 @@ def _listas_objeto(x: bytes) -> tuple[str, list[list[int]]] | None:
     return nome, listas
 
 
-def esqueletos_das_skins(topo: dict[int, bytes], skins: set[int]) -> dict[int, tuple[list[dict], list[tuple[str, dict, dict]]]]:
+def esqueletos_das_skins(topo: dict[int, bytes], skins: set[int]) -> dict[int, tuple[list[dict], list[tuple[str, dict, dict]], int | None]]:
     """skin -> (juntas do OGI que a usa, animacoes dos objetos que usam esse OGI com o mesmo n de juntas)."""
     if ID_CODIGO_RM2 not in topo:
         return {}
@@ -597,9 +638,11 @@ def esqueletos_das_skins(topo: dict[int, bytes], skins: set[int]) -> dict[int, t
     cache: dict[int, dict | None] = {}
     saida = {}
     for sid, gids in skin_ogis.items():
-        juntas = next((j for j in (esq.ler_juntas(ogis[g]) for g in gids) if j), None)
-        if not juntas:
+        g_ok = next((g for g in gids if esq.ler_juntas(ogis[g])), None)
+        if g_ok is None:
             continue
+        juntas = esq.ler_juntas(ogis[g_ok])
+        _sk, blend_id = esq.ids_skin_blend(ogis[g_ok])
         lista, vistos = [], set()
         for oid, lo in objetos:
             if not lo or len(lo[1]) < 2 or not set(gids) & set(lo[1][0]):
@@ -616,7 +659,7 @@ def esqueletos_das_skins(topo: dict[int, bytes], skins: set[int]) -> dict[int, t
                 vistos.add(aid)
                 lista.append((f"anim_{aid}", a, {"animacao": aid, "objeto": nome.rsplit("|", 1)[-1], "slot": slot,
                                                    "quadros": len(a["quadros"]), "fps": a["fps"]}))
-        saida[sid] = (juntas, lista)
+        saida[sid] = (juntas, lista, blend_id)
     return saida
 
 
@@ -783,16 +826,25 @@ def converter(dados: bytes, esc: Escritor, opcoes: dict) -> dict:
     if ID_SKINS in graf and ID_MATERIAIS in graf:
         materiais = dict(itens(graf[ID_MATERIAIS], "materiais"))
         lista_skins = itens(graf[ID_SKINS], "skins")
+        blends = dict(itens(graf[5], "blend skins")) if 5 in graf and len(graf[5]) > 12 else {}
         esqueletos = esqueletos_das_skins(topo, {sid for sid, _ in lista_skins}) if gid == ID_GRAFICOS_RM2 else {}
         for sid, x in lista_skins:
             try:
                 subs, mats = decodificar_skin(x)
                 exigir(any(s["tri"] for s in subs), "skin sem triangulos")
-                juntas, anims = esqueletos.get(sid, (None, []))
+                juntas, anims, blend_id = esqueletos.get(sid, (None, [], None))
                 if juntas and max((j for s in subs for v in s["juntas"] for j in v), default=0) >= len(juntas):
                     esc.avisar(f"skin {sid:#010x}: indice de osso alem das {len(juntas)} juntas do OGI; sai sem esqueleto")
                     juntas, anims = None, []
-                glb = montar_glb(f"skin_{sid:08x}", subs, mats, materiais, pngs, juntas, anims)
+                blend = None
+                if juntas and blend_id is not None and blend_id in blends:
+                    try:
+                        blend = decodificar_blend_skin(blends[blend_id])
+                        if max((j for s in blend[0] for v in s["juntas"] for j in v), default=0) >= len(juntas):
+                            blend = None
+                    except (ErroFormato, struct.error) as e:
+                        esc.avisar(f"blend skin {blend_id:#010x}: {e}")
+                glb = montar_glb(f"skin_{sid:08x}", subs, mats, materiais, pngs, juntas, anims, blend)
             except (ErroFormato, struct.error) as e:
                 esc.avisar(f"skin {sid:#010x}: {e}")
                 continue
@@ -801,6 +853,8 @@ def converter(dados: bytes, esc: Escritor, opcoes: dict) -> dict:
             extras = {"skin": True, "pose": "ligacao"}
             if juntas:
                 extras.update({"juntas": len(juntas), "animacoes": len(anims)})
+            if blend:
+                extras["rosto_blend_skin"] = {"submodelos": len(blend[0]), "formas": len(blend[0][0]["formas"]) if blend[0] else 0}
             esc.gravar(f"modelos/skin_{sid:08x}.glb", glb, "modelo", "glb", {"vertices": nv, "triangulos": nt, "extras": extras})
             skins_ok += 1
     n_obj = 0

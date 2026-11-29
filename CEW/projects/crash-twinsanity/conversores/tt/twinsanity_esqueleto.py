@@ -201,3 +201,20 @@ def adicionar_animacao(g, nome: str, anim: dict, juntas: list[dict], nos: list[i
         a["extras"] = extras
     anims.append(a)
     return len(anims) - 1
+
+
+def ids_skin_blend(ogi: bytes) -> tuple[int | None, int | None]:
+    """Ids da skin e da blend skin do OGI: depois das juntas (100 B), pontos de saida (72 B), modelos rigidos
+    (n bytes + n u32) e uma matriz 4x4 por junta; byte 6 = tem skin, byte 7 = tem blend skin. Conferido no Crash:
+    skin 0x2fcaa8ac em 0x23f4, blend 0xa0bff7c4 logo depois."""
+    if len(ogi) < 0x30:
+        return None, None
+    nj, ne, nm, tem_skin, tem_blend = ogi[0], ogi[1], ogi[5], ogi[6], ogi[7]
+    p = 0x30 + 100 * nj + 72 * ne + 5 * nm + 64 * nj
+    skin = blend = None
+    if tem_skin and p + 4 <= len(ogi):
+        skin = struct.unpack_from("<I", ogi, p)[0]
+        p += 4
+    if tem_blend and p + 4 <= len(ogi):
+        blend = struct.unpack_from("<I", ogi, p)[0]
+    return skin, blend

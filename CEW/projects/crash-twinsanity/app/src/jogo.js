@@ -29,6 +29,28 @@ async function json(url) {
 // a mistura vem do preset do jogo (0 normal, 1 aditiva), o recorte do teste de alfa (GEQUAL/GREATER, ref 0x80 = 1,0),
 // a escrita de Z e a neblina do proprio material. Sem entrada na tabela: comportamento anterior (recorte 0,5 se o GLB pedir).
 const MATERIAIS = new Map();
+// Luz do cenario (dados/cenario/<pedaco>.json, conversores/tt/twinsanity_cenario.py): o PS2 iluminava por vertice no VU
+// com as luzes da fase (ambiente + direcionais) e o GS modulava a textura com a cor resultante (0x80 = 1,0; ate ~2,0).
+// Aqui: luz = ambiente + soma(cor * max(0, n . L)), x255/128, multiplicando a textura - tudo em espaco gama, como o GS.
+// So em malhas sem esqueleto (cenario e objetos rigidos); personagens seguem com a cor do proprio vertice.
+const LUZ = { uAmb: { value: new THREE.Vector3(1, 1, 1) }, uDirCor: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+  uDirVec: { value: [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 1, 0)] }, uFator: { value: 255 / 128 } };
+function ligarLuz(m) {
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, LUZ);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uAmb; uniform vec3 uDirCor[2]; uniform vec3 uDirVec[2]; uniform float uFator; varying vec3 vLuzPs2;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 nW = normalize(mat3(modelMatrix) * normal);
+        vLuzPs2 = uAmb;
+        for (int i = 0; i < 2; i++) vLuzPs2 += uDirCor[i] * max(dot(nW, normalize(uDirVec[i])), 0.0);
+        vLuzPs2 *= uFator;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLuzPs2;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n\tdiffuseColor.rgb *= vLuzPs2;');
+  };
+  m.customProgramCacheKey = () => 'luzps2';
+}
 const LIMIAR = { 5: (r) => Math.max(0, r / 128 - 1 / 256), 6: (r) => r / 128 };   // GEQUAL, GREATER
 export const resumoMateriais = { aplicados: 0, aditivos: 0, transparentes: 0, recortados: 0, sem_dados: 0, rolando: 0, tingidos: 0 };
 // rolagem de UV (vetor 2 do material = (0, 0, u, v) por segundo): uma copia da textura por material, deslocada a cada quadro
@@ -46,6 +68,8 @@ function semLuz(raiz) {
       alphaTest: velho.alphaTest || (velho.transparent ? 0.5 : 0),
     });
     m.name = velho.name;
+    if (m.map) { m.map.colorSpace = THREE.NoColorSpace; m.map.needsUpdate = true; }   // GS: contas em gama, sem sRGB<->linear
+    if (!o.isSkinnedMesh && o.geometry.attributes.normal && raiz.userData.luz !== false) { ligarLuz(m); resumoMateriais.iluminados = (resumoMateriais.iluminados || 0) + 1; }
     if (ps2) {
       resumoMateriais.aplicados++;
       const corte = ps2.teste_alfa && LIMIAR[ps2.metodo_teste_alfa] ? Math.min(1, LIMIAR[ps2.metodo_teste_alfa](ps2.ref_alfa)) : 0;
@@ -98,7 +122,7 @@ async function iniciar() {
   // ------------------------------------------------------------ motor
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // sem conversao: texturas e luz em gama, como o GS do PS2
   $('cena').appendChild(renderer.domElement);
   const cena = new THREE.Scene();
   cena.background = new THREE.Color(0x1a1410);
@@ -122,6 +146,13 @@ async function iniciar() {
   const montagem = ligacoes.montagens[CHUNK_RAIZ];
   const filtro = new URLSearchParams(location.search).get('pecas')?.split(',');
   const pecas = montagem.pecas.filter((p) => !filtro || filtro.includes(p.chunk.split('\\').pop()));
+  // luzes e ceu do pedaco raiz (todos os pedacos do Earth/Hub trazem as mesmas ambiente/direcionais)
+  const dadosCenario = await json(`./dados/cenario/${CHUNK_RAIZ.split('\\').pop()}.json`).catch(() => null);
+  if (dadosCenario) {
+    const [amb] = dadosCenario.luzes.ambiente;
+    if (amb) LUZ.uAmb.value.set(...amb.cor);
+    dadosCenario.luzes.direcional.slice(0, 2).forEach((d, i) => { LUZ.uDirCor.value[i].set(...d.cor); LUZ.uDirVec.value[i].set(...d.direcao); });
+  }
   // tabela de materiais: global (Default.rm2) + cada pedaco (.sm2 + .rm2)
   for (const nome of ['default', ...pecas.map((p) => p.chunk.split('\\').pop())]) {
     const d = await json(`./dados/materiais/${nome}.json`).catch(() => null);
@@ -154,6 +185,26 @@ async function iniciar() {
   cena.add(fase);
   fase.updateMatrixWorld(true);
   estado({ mapa: { raiz: CHUNK_RAIZ, pecas: carregadas.sort(), conflitos: montagem.conflitos.length } });
+
+  // ceu (skydome do .sm2, graficos/8): malhas rigidas do proprio pedaco, sem luz, desenhadas antes de tudo e
+  // centradas na camera (o horizonte acompanha o jogador)
+  const ceu = new THREE.Group();
+  ceu.name = 'ceu';
+  if (dadosCenario?.skydome_modelos?.length) {
+    const pref = `assets/modelos/${CHUNK_RAIZ.split('\\').pop()}-`;
+    await Promise.all(dadosCenario.skydome_modelos.map(async (id) => {
+      const a = manifesto.bruto.assets.find((x) => x.caminho_web.startsWith(`${pref}${id}-`));
+      if (!a) return;
+      const g = (await loaderFase.loadAsync(manifesto.url(a))).scene;
+      g.userData.luz = false;
+      semLuz(g);
+      g.traverse((o) => { if (o.isMesh) { o.material.depthWrite = false; o.material.fog = false; o.renderOrder = -10; o.frustumCulled = false; } });
+      ceu.add(g);
+    }));
+    cena.add(ceu);
+    cena.background = new THREE.Color(0x000000);
+  }
+  estado({ ceu: { malhas: ceu.children.length, id: dadosCenario?.skydome_id ?? null } });
 
   // ------------------------------------------------------------ mundo para o nucleo (grade de triangulos de colisao)
   // A colisao e a malha propria do jogo (.rm2 secao 9, conversores/tt/twinsanity_colisao.py), nao o que se desenha:
@@ -452,24 +503,64 @@ async function iniciar() {
     mixer.update(dt);
   };
 
-  // camera: atras do Crash, guinada inicial do spawn; "cima" anda para longe da camera
-  const camGuinada = guinada0;
-  const fwd = new THREE.Vector3(Math.sin(camGuinada), 0, Math.cos(camGuinada));
-  const dir = new THREE.Vector3(fwd.z * -1, 0, fwd.x);  // direita da camera
+  // camera (dados/cameras/<pedaco>.json, conversores/tt/twinsanity_cenario.py --cameras): zonas do jogo = caixas
+  // orientadas; com o Crash dentro, a camera mistura (no tempo de mistura da zona) para o pitch/yaw/distancia dela.
+  // Fora das zonas: padrao provisorio = o valor mais comum nas zonas (10 m, 30 graus) e o yaw atual.
+  // Os controles sao relativos ao yaw atual da camera ("cima" anda para longe dela).
+  const USAR_YAW_ZONA = new URLSearchParams(location.search).get('cam_yaw') === '1';
+  const YAW_AJUSTE = THREE.MathUtils.degToRad(Number(new URLSearchParams(location.search).get('cam_yaw_ajuste')) || 0);   // conferencia da convencao
+  const CAM_PADRAO = { distancia_m: cfg.camera_distancia_m ?? 10, pitch_graus: cfg.camera_pitch_graus ?? 30 };
+  const zonas = [];
+  await Promise.all(pecas.map(async (p) => {
+    const nome = p.chunk.split('\\').pop();
+    const d = await json(`./dados/cameras/${nome}.json`).catch(() => null);
+    const M = new THREE.Matrix4().fromArray(p.matriz);
+    const qP = new THREE.Quaternion().setFromRotationMatrix(M);
+    for (const c of d?.cameras || []) {
+      const q = qP.clone().multiply(new THREE.Quaternion(...c.rotacao));
+      zonas.push({ ...c, pedaco: nome, centro: new THREE.Vector3(...c.posicao).applyMatrix4(M), qInv: q.clone().invert(), m: new THREE.Vector3(...c.meia_dimensao) });
+    }
+  }));
+  const cam = { yaw: guinada0, pitch: THREE.MathUtils.degToRad(CAM_PADRAO.pitch_graus), dist: CAM_PADRAO.distancia_m, zona: null };
+  const fwd = new THREE.Vector3(), dir = new THREE.Vector3();
+  const atualizarEixos = () => { fwd.set(Math.sin(cam.yaw), 0, Math.cos(cam.yaw)); dir.set(-fwd.z, 0, fwd.x); };
+  atualizarEixos();
   const alvoCam = new THREE.Vector3(j.x, j.y, j.z);
+  const vLocal = new THREE.Vector3();
+  const zonaDoCrash = () => zonas.find((z) => {
+    vLocal.set(j.x, j.y + 0.5, j.z).sub(z.centro).applyQuaternion(z.qInv);
+    return Math.abs(vLocal.x) <= z.m.x && Math.abs(vLocal.y) <= z.m.y && Math.abs(vLocal.z) <= z.m.z;
+  });
+  const angAlvo = (de, para) => de + Math.atan2(Math.sin(para - de), Math.cos(para - de));   // caminho mais curto
   const vistaCima = Number(new URLSearchParams(location.search).get('vista_cima_m')) || 0;  // conferencia: camera de cima
   if (vistaCima) cena.fog = null;
-  const posicionarCamera = (suave) => {
+  const posicionarCamera = (suave, dt = 1 / 60) => {
     if (vistaCima) {
       camera.position.set(j.x, j.y + vistaCima, j.z + 0.01);
       camera.lookAt(j.x, j.y, j.z);
       return;
     }
+    const z = zonaDoCrash() || null;
+    if ((z?.id ?? null) !== (cam.zona?.id ?? null) || z?.pedaco !== cam.zona?.pedaco) {
+      cam.zona = z;
+      estado({ camera: { zona: z ? `${z.pedaco}#${z.id}` : null } });
+    }
+    const alvoPitch = THREE.MathUtils.degToRad(z?.pitch_graus ?? CAM_PADRAO.pitch_graus);
+    const alvoDist = z?.distancia_m ?? CAM_PADRAO.distancia_m;
+    // yaw da zona: convencao ainda nao confirmada (testar com ?cam_yaw=1 e ?cam_yaw_ajuste=graus); pitch/distancia/mistura valem
+    const alvoYaw = USAR_YAW_ZONA && z?.yaw_graus != null ? THREE.MathUtils.degToRad(z.yaw_graus) + YAW_AJUSTE : cam.yaw;
+    const k = suave ? 1 - Math.exp(-dt * 3 / Math.max(0.1, z?.mistura_s ?? 1)) : 1;
+    cam.pitch += (alvoPitch - cam.pitch) * k;
+    cam.dist += (alvoDist - cam.dist) * k;
+    cam.yaw += (angAlvo(cam.yaw, alvoYaw) - cam.yaw) * k;
+    atualizarEixos();
     const alvo = new THREE.Vector3(j.x, j.y + 1.2, j.z);
-    alvoCam.lerp(alvo, suave ? 0.15 : 1);
-    camera.position.set(alvoCam.x - fwd.x * 6.5, alvoCam.y + 3.2, alvoCam.z - fwd.z * 6.5);
-    camera.lookAt(alvoCam.x + fwd.x * 2, alvoCam.y, alvoCam.z + fwd.z * 2);
+    alvoCam.lerp(alvo, suave ? 1 - Math.exp(-dt * 10) : 1);
+    const h = cam.dist * Math.cos(cam.pitch), v = cam.dist * Math.sin(cam.pitch);
+    camera.position.set(alvoCam.x - fwd.x * h, alvoCam.y + v, alvoCam.z - fwd.z * h);
+    camera.lookAt(alvoCam);
   };
+  estado({ camera: { zona: null, zonas: zonas.length } });
 
   // ------------------------------------------------------------ entrada e laco (passo fixo de laco_hz)
   const entrada = new Entrada(controles);
@@ -546,9 +637,9 @@ async function iniciar() {
 
   let ultimo = performance.now();
   const quadro = (agora) => {
+    const dtQuadro = Math.min(0.1, Math.max(0, (agora - ultimo) / 1000));
     laco.passo(agora - ultimo);
     if (!pausado) {
-      const dtQuadro = Math.min(0.1, (agora - ultimo) / 1000);
       animar(dtQuadro);
       rolarTexturas(dtQuadro);
       atualizarCriaturas(dtQuadro);
@@ -559,7 +650,8 @@ async function iniciar() {
     const giroSintetico = j.giro > 0 && !(scriptAtual === 'COM_CRASH_SPIN' && clipeAtual);
     corpo.rotation.y = j.guinada + (giroSintetico ? (1 - j.giro / cfg.duracao_giro_s) * Math.PI * 6 : 0);
     for (const it of itens) if (!it.pego && it.gira) it.m.rotation.y += 0.03;   // so a fruta gira; caixa fica parada
-    posicionarCamera(true);
+    posicionarCamera(true, dtQuadro || 1 / 60);
+    ceu.position.copy(camera.position);
     renderer.render(cena, camera);
     if (j.quedas > quedasVistas) { placar.vidas = Math.max(0, placar.vidas - (j.quedas - quedasVistas)); quedasVistas = j.quedas; }
     ui.hud(placar);
