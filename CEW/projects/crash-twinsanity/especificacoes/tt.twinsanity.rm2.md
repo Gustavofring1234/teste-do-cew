@@ -83,3 +83,24 @@ alfa vai de 0..0x80 para 0..255.
   REDWUMPA, BASICCRATE, NITROCRATE, TNTCRATE, ...). 9 787/9 787 instancias com objeto identificado.
 - Mesmo espaco de coordenadas do cena.json (l03beach: objetos dentro dos limites do cenario).
 - Saida: `instancias/instancias.json`. Falta: vinculo objeto -> modelo 3D (scripts/graficos da secao 10/1..3).
+
+## .sm2: pedacos de mapa e niveis de detalhe (2026-11-29, skill 10)
+
+### Secao 5 — ligacoes entre pedacos (o mapa e um quebra-cabeca)
+Cada `.sm2` tem coordenadas proprias; um lugar do jogo e a uniao de varios. A secao 5 lista os vizinhos:
+`u32 n`; por ligacao: `u32 tipo` (0; 1 e 3 com bloco de oclusao; 2), `u32 n_nome`, nome (`levels\earth\hub\huba`,
+sem extensao), `u32 flags`, 16 f32 matriz A, 16 f32 matriz B (linha a linha, translacao em [12..14]; B = A^-1),
+se `flags & 0x80000` 4 x vec4 da parede de carregamento, se tipo 1/3 bloco de oclusao (pulado ate a proxima ligacao).
+- Encaixe: `p_atual = B * p_vizinho`; compondo `M_filho = M_pai * B`.
+- Evidencia: parede beach->hubc em x = 121,6 e hubc encaixado comeca em x = 122; beach->bossarea: parede z = 51,2,
+  bossarea comeca em z = 51; em Earth/Hub 19 de 23 arestas redundantes fecham com 0,00 m; ida*volta = identidade
+  em todos os pares conferidos. Nao fecham: `alwayson` (fundo, cada pedaco o posiciona) e `hubboat1` (barco, transicao).
+- Leitor: `conversores/tt/twinsanity_ligacoes_chunks.py` -> `web/dados/mapas/ligacoes.json` (134 .sm2, 338 ligacoes,
+  todas as secoes consumidas ate o ultimo byte).
+
+### Graficos/7 — modelos especiais (niveis de detalhe)
+A secao 0 posiciona tanto modelos rigidos (graficos/6) quanto modelos especiais (graficos/7), no mesmo formato
+(caixa, id, matriz 4x4). Item especial: cabecalho com o numero de niveis e as distancias, `0x61d950c9` nas vagas
+sem uso, e de 1 a 4 ids rigidos a partir do byte 25 (o primeiro e o mais detalhado). Conferido nos 304 itens de Earth/Hub.
+Ate a v1.5 o conversor so aceitava ids rigidos e perdia essas instancias (na praia: 175 de 448; no jogo todo,
+13.651 de 25.803), justamente a maior parte do cenario (selva, chao do interior da ilha).

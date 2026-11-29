@@ -11,6 +11,7 @@ import { criarColisao } from './adaptadores/colisao.js';
 
 const ID_CENA = 'hub-beach';  // Levels/Earth/Hub/beach.rm2: primeira fase do jogo
 const FASE = 'beach';         // web/dados/objetos/beach.json
+const CHUNK_RAIZ = 'levels\\earth\\hub\\beach';  // raiz da montagem em dados/mapas/ligacoes.json
 const $ = (id) => document.getElementById(id);
 const status = (t) => { $('status').textContent = t; };
 
@@ -41,7 +42,6 @@ async function iniciar() {
   const aCena = manifesto.bruto.assets.find((a) => a.tipo === 'mapa' && a.caminho_web.startsWith('dados/cenas/') && a.caminho_web.includes(ID_CENA));
   if (!aCena) throw new Error(`cena ${ID_CENA} nao esta no manifesto`);
   const cenaDados = await json(manifesto.url(aCena));
-  const aGeo = manifesto.get(cenaDados.geometria_asset_id);
 
   // ------------------------------------------------------------ motor
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -50,8 +50,8 @@ async function iniciar() {
   $('cena').appendChild(renderer.domElement);
   const cena = new THREE.Scene();
   cena.background = new THREE.Color(0x1a1410);
-  cena.fog = new THREE.Fog(0x1a1410, 40, 140);
-  const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 400);
+  cena.fog = new THREE.Fog(0x1a1410, 80, 600);
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 3000);
   cena.add(new THREE.HemisphereLight(0xffffff, 0x404040, 2.0));
   const redimensionar = () => {
     renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -63,32 +63,121 @@ async function iniciar() {
   window.addEventListener('resize', redimensionar);
   redimensionar();
 
+  // A fase e um quebra-cabeca de pedacos (.sm2): o beach.sm2 e a raiz e os vizinhos entram com a matriz da
+  // secao 5 (dados/mapas/ligacoes.json, conversores/tt/twinsanity_ligacoes_chunks.py). ?pecas=beach,huba filtra.
   status('carregando a fase…');
-  const gltf = await new GLTFLoader().loadAsync(manifesto.url(aGeo));
-  const fase = gltf.scene;
-  semLuz(fase);
+  const ligacoes = await json('./dados/mapas/ligacoes.json');
+  const montagem = ligacoes.montagens[CHUNK_RAIZ];
+  const filtro = new URLSearchParams(location.search).get('pecas')?.split(',');
+  const pecas = montagem.pecas.filter((p) => !filtro || filtro.includes(p.chunk.split('\\').pop()));
+  const loaderFase = new GLTFLoader();
+  const fase = new THREE.Group();
+  const malhas = [];
+  const carregadas = [];
+  await Promise.all(pecas.map(async (p) => {
+    const id = ligacoes.chunks[p.chunk]?.asset_id;
+    if (!id) return;
+    const asset = manifesto.get(id);
+    const g = (await loaderFase.loadAsync(manifesto.url(asset))).scene;
+    semLuz(g);
+    const peca = new THREE.Group();
+    peca.name = p.chunk;
+    peca.matrixAutoUpdate = false;
+    peca.matrix.fromArray(p.matriz);
+    peca.add(g);
+    fase.add(peca);
+    const fundo = p.chunk.endsWith('\\alwayson');   // fundo distante: so desenha, nao colide
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere();
+      if (!fundo) malhas.push(o);
+    });
+    carregadas.push(p.chunk.split('\\').pop());
+  }));
   cena.add(fase);
   fase.updateMatrixWorld(true);
-  const malhas = [];
-  fase.traverse((o) => { if (o.isMesh) { o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); malhas.push(o); } });
+  estado({ mapa: { raiz: CHUNK_RAIZ, pecas: carregadas.sort(), conflitos: montagem.conflitos.length } });
 
-  // ------------------------------------------------------------ mundo para o nucleo (grade de triangulos da fase)
+  // ------------------------------------------------------------ mundo para o nucleo (grade de triangulos de colisao)
+  // A colisao e a malha propria do jogo (.rm2 secao 9, conversores/tt/twinsanity_colisao.py), nao o que se desenha:
+  // plantas, folhas e enfeites nao colidem. Pedaco sem colisao convertida cai na malha visivel (avisa no estado).
+  const indiceColisao = (await json('./dados/colisao/indice.json')).pedacos;
+  // tabela de superficies do jogo (Default.rm2): so colide com o Crash o tipo com o bit 0x40 (FUN_0024a028);
+  // agua (12) e outros passam, barreira invisivel (27) bloqueia
+  const solida = new Set((await json('./dados/colisao/superficies.json')).superficies.filter((x) => x.solido_jogador).map((x) => x.id));
+  let passaveis = 0;
+  const verColisao = new URLSearchParams(location.search).get('colisao') === 'ver';
   const tris = [];
   const v = new THREE.Vector3();
-  for (const m of malhas) {
-    const g = m.geometry, pos = g.attributes.position, idx = g.index;
-    const cont = idx ? idx.count : pos.count;
-    for (let i = 0; i < cont; i++) {
-      v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(m.matrixWorld);
-      tris.push(v.x, v.y, v.z);
+  const semColisao = [];
+  const supTotal = {};
+  // Barreira de carregamento: o tipo 27 (parede invisivel) tambem fecha a fronteira com um vizinho enquanto ele
+  // carrega (em Earth/Hub, 289 de 330 ficam a menos de 3 m da parede de carregamento da secao 5). Com o vizinho
+  // ja montado ela sai; as outras barreiras invisiveis ficam.
+  const carregados = new Set(pecas.map((p) => p.chunk));
+  const BARREIRA = 27, MARGEM_M = 3;
+  const naParede = (cx, cy, cz, w) => {
+    const a = new THREE.Vector3(...w[0]), b = new THREE.Vector3(...w[1]), c = new THREE.Vector3(...w[2]);
+    const nrm = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+    if (Math.abs(new THREE.Vector3(cx, cy, cz).sub(a).dot(nrm)) > MARGEM_M) return false;
+    for (let k = 0; k < 3; k++) {
+      const vs = w.map((q) => q[k]);
+      const val = [cx, cy, cz][k];
+      if (val < Math.min(...vs) - MARGEM_M || val > Math.max(...vs) + MARGEM_M) return false;
     }
-  }
+    return true;
+  };
+  let barreirasAbertas = 0;
+  await Promise.all(pecas.map(async (p) => {
+    const M = new THREE.Matrix4().fromArray(p.matriz);
+    const ic = indiceColisao[p.chunk];
+    const paredesAbertas = (ligacoes.chunks[p.chunk]?.ligacoes || []).filter((l) => l.parede && carregados.has(l.alvo)).map((l) => l.parede);
+    if (!ic) {
+      semColisao.push(p.chunk.split('\\').pop());
+      for (const m of malhas.filter((m) => m.parent && (() => { let o = m; while (o && o.name !== p.chunk) o = o.parent; return !!o; })())) {
+        const g = m.geometry, pos = g.attributes.position, idx = g.index;
+        const cont = idx ? idx.count : pos.count;
+        for (let i = 0; i < cont; i++) { v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(m.matrixWorld); tris.push(v.x, v.y, v.z); }
+      }
+      return;
+    }
+    const r = await fetch('./' + ic.arquivo);
+    if (!r.ok) throw new Error(`${ic.arquivo}: HTTP ${r.status}`);
+    const buf = await r.arrayBuffer();
+    const n = new DataView(buf).getUint32(0, true);
+    const f = new Float32Array(buf, 4, n * 9);
+    const sup = new Uint16Array(buf.slice(4 + n * 36, 4 + n * 36 + n * 2));
+    const local = new Float32Array(n * 9);
+    for (let i = 0; i < n * 3; i++) {
+      v.set(f[3 * i], f[3 * i + 1], f[3 * i + 2]).applyMatrix4(M);
+      local[3 * i] = v.x; local[3 * i + 1] = v.y; local[3 * i + 2] = v.z;
+    }
+    for (let i = 0; i < n; i++) {
+      supTotal[sup[i]] = (supTotal[sup[i]] || 0) + 1;
+      if (!solida.has(sup[i])) { passaveis++; continue; }
+      if (sup[i] === BARREIRA && paredesAbertas.length) {
+        const cx = (f[9 * i] + f[9 * i + 3] + f[9 * i + 6]) / 3, cy = (f[9 * i + 1] + f[9 * i + 4] + f[9 * i + 7]) / 3, cz = (f[9 * i + 2] + f[9 * i + 5] + f[9 * i + 8]) / 3;
+        if (paredesAbertas.some((w) => naParede(cx, cy, cz, w))) { barreirasAbertas++; continue; }
+      }
+      for (let k = 0; k < 9; k++) tris.push(local[9 * i + k]);
+    }
+    if (verColisao) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(local, 3));
+      const cores = new Float32Array(n * 9);
+      const c = new THREE.Color();
+      for (let i = 0; i < n; i++) { c.setHSL((sup[i] * 0.137) % 1, 0.9, 0.55); for (let k = 0; k < 3; k++) c.toArray(cores, 9 * i + 3 * k); }
+      geo.setAttribute('color', new THREE.BufferAttribute(cores, 3));
+      cena.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, wireframe: true })));
+    }
+  }));
   const mundo = criarColisao(new Float32Array(tris), { celula: 2 });
+  estado({ colisao_fonte: { pecas_sem_colisao: semColisao, superficies: supTotal, passaveis, barreiras_de_carregamento_abertas: barreirasAbertas } });
 
-  // ------------------------------------------------------------ modelos dos objetos (dados/objetos/<fase>.json:
+  // ------------------------------------------------------------ modelos dos objetos (dados/objetos/<pedaco>.json:
   // objeto -> OGI -> skin/modelo rigido, conversores/tt/twinsanity_objetos_modelos.py). Sem modelo: marcador.
+  // Cada pedaco da montagem tem o proprio .rm2 com entidades nas coordenadas dele: entram com a matriz do pedaco.
   status('carregando objetos…');
-  const vinculos = (await json(`./dados/objetos/${FASE}.json`)).objetos;
   const cacheGlb = new Map();
   const loader = new GLTFLoader();
   const glb = (assetId) => {
@@ -98,7 +187,7 @@ async function iniciar() {
     return cacheGlb.get(assetId);
   };
   // instancia os modelos de um objeto com a base (y minimo) no chao da entidade
-  async function modeloDoObjeto(objetoId) {
+  async function modeloDoObjeto(vinculos, objetoId) {
     const v = vinculos[String(objetoId)];
     const ids = (v?.modelos || []).map((m) => m.asset_id).filter(Boolean);
     if (!ids.length) return null;
@@ -111,32 +200,51 @@ async function iniciar() {
     return pe;
   }
 
-  const ents = cenaDados.entidades;
-  const spawnCrash = ents.find((e) => e.tipo_original === 'CRASH') || ents.find((e) => e.categoria === 'jogador');
-  const checkpoints = ents.filter((e) => /CHECKPOINT/.test(e.tipo_original || ''));
+  const vinculosRaiz = (await json(`./dados/objetos/${FASE}.json`)).objetos;
+  const spawnCrash = cenaDados.entidades.find((e) => e.tipo_original === 'CRASH') || cenaDados.entidades.find((e) => e.categoria === 'jogador');
+  const checkpoints = [];   // posicoes ja no sistema da raiz
   const itens = [];
   const geoItem = new THREE.BoxGeometry(0.5, 0.5, 0.5);
   const geoMarca = new THREE.OctahedronGeometry(0.3);
-  let instanciadas = 0, comModelo = 0;
-  await Promise.all(ents.map(async (e) => {
-    if (e === spawnCrash || ['som', 'gatilho', 'camera', 'regiao', 'luz'].includes(e.categoria)) return;
-    const ehItem = e.categoria === 'item';
-    const [x, y, z] = e.posicao_m;
-    let m = await modeloDoObjeto(e.propriedades?.objeto_id).catch((err) => { console.warn(err); return null; });
-    if (m) {
-      m.position.set(x, y, z);
-      if (e.rotacao) m.quaternion.set(...e.rotacao);
-      comModelo++;
-    } else {
-      m = new THREE.Mesh(ehItem ? geoItem : geoMarca, new THREE.MeshBasicMaterial({ color: CORES[e.categoria] ?? 0xffffff }));
-      m.position.set(x, y + (ehItem ? 0.25 : 0.4), z);
-    }
-    cena.add(m);
-    instanciadas++;
-    if (ehItem) itens.push({ e, m, pego: false });
+  const resumoCenas = {};
+  const pVec = new THREE.Vector3(), qPeca = new THREE.Quaternion(), qEnt = new THREE.Quaternion();
+  await Promise.all(pecas.filter((p) => !p.chunk.endsWith('\\alwayson')).map(async (p) => {
+    const raiz = p.chunk === CHUNK_RAIZ;
+    const idCena = ligacoes.chunks[p.chunk]?.cena_asset_id;
+    if (!idCena) return;
+    const nome = p.chunk.split('\\').pop();
+    const [dados, vinculos] = await Promise.all([
+      raiz ? cenaDados : json(manifesto.url(manifesto.get(idCena))),
+      raiz ? vinculosRaiz : json(`./dados/objetos/${nome}.json`).then((d) => d.objetos).catch(() => ({})),
+    ]);
+    const M = new THREE.Matrix4().fromArray(p.matriz);
+    qPeca.setFromRotationMatrix(M);
+    let instanciadas = 0, comModelo = 0;
+    await Promise.all(dados.entidades.map(async (e) => {
+      if (e.tipo_original === 'CRASH' || e.categoria === 'jogador') return;   // o Crash nasce so na raiz
+      if (['som', 'gatilho', 'camera', 'regiao', 'luz'].includes(e.categoria)) return;
+      const pos = pVec.set(...e.posicao_m).applyMatrix4(M).clone();
+      if (/CHECKPOINT/.test(e.tipo_original || '')) checkpoints.push(pos);
+      const ehItem = e.categoria === 'item';
+      let m = await modeloDoObjeto(vinculos, e.propriedades?.objeto_id).catch((err) => { console.warn(err); return null; });
+      if (m) {
+        m.position.copy(pos);
+        m.quaternion.copy(qPeca);
+        if (e.rotacao) m.quaternion.multiply(qEnt.set(...e.rotacao));
+        comModelo++;
+      } else {
+        m = new THREE.Mesh(ehItem ? geoItem : geoMarca, new THREE.MeshBasicMaterial({ color: CORES[e.categoria] ?? 0xffffff }));
+        m.position.set(pos.x, pos.y + (ehItem ? 0.25 : 0.4), pos.z);
+      }
+      cena.add(m);
+      instanciadas++;
+      if (ehItem) itens.push({ e, m, pego: false });
+    }));
+    resumoCenas[dados.id_cena] = { entidades: dados.entidades.length, instanciadas, placeholders: instanciadas - comModelo, com_modelo: comModelo,
+      por_categoria: dados.estatisticas?.por_categoria || {} };
   }));
-  estado({ cenas: { [cenaDados.id_cena]: { entidades: ents.length, instanciadas, placeholders: instanciadas - comModelo, com_modelo: comModelo,
-    por_categoria: cenaDados.estatisticas?.por_categoria || {} } } });
+  estado({ cenas: resumoCenas });
+  const instanciadas = Object.values(resumoCenas).reduce((t, c) => t + c.instanciadas, 0);
 
   // ------------------------------------------------------------ jogador
   const [sx, sy, sz] = spawnCrash.posicao_m;
@@ -152,7 +260,7 @@ async function iniciar() {
   corpo.add(capsula, nariz);
   cena.add(corpo);
   // modelo do Crash (objeto 0 -> OGI 0 -> skin 2fcaa8ac, pose de ligacao, sem animacao ainda); a capsula fica so se faltar
-  const modeloCrash = await modeloDoObjeto(spawnCrash.propriedades?.objeto_id ?? 0).catch((err) => { console.warn(err); return null; });
+  const modeloCrash = await modeloDoObjeto(vinculosRaiz, spawnCrash.propriedades?.objeto_id ?? 0).catch((err) => { console.warn(err); return null; });
   if (modeloCrash) {
     capsula.visible = false;
     nariz.visible = false;
@@ -165,7 +273,14 @@ async function iniciar() {
   const fwd = new THREE.Vector3(Math.sin(camGuinada), 0, Math.cos(camGuinada));
   const dir = new THREE.Vector3(fwd.z * -1, 0, fwd.x);  // direita da camera
   const alvoCam = new THREE.Vector3(j.x, j.y, j.z);
+  const vistaCima = Number(new URLSearchParams(location.search).get('vista_cima_m')) || 0;  // conferencia: camera de cima
+  if (vistaCima) cena.fog = null;
   const posicionarCamera = (suave) => {
+    if (vistaCima) {
+      camera.position.set(j.x, j.y + vistaCima, j.z + 0.01);
+      camera.lookAt(j.x, j.y, j.z);
+      return;
+    }
     const alvo = new THREE.Vector3(j.x, j.y + 1.2, j.z);
     alvoCam.lerp(alvo, suave ? 0.15 : 1);
     camera.position.set(alvoCam.x - fwd.x * 6.5, alvoCam.y + 3.2, alvoCam.z - fwd.z * 6.5);
@@ -193,7 +308,7 @@ async function iniciar() {
     passoJogador(j, { x: mx / n * Math.min(1, Math.hypot(ix, iz)), z: mz / n * Math.min(1, Math.hypot(ix, iz)),
       pular: entrada.apertou('pular'), girar: entrada.apertou('acao') }, dt, mundo);
     for (const c of checkpoints) {
-      const [cx, cy, cz] = c.posicao_m;
+      const { x: cx, y: cy, z: cz } = c;
       if (Math.hypot(j.x - cx, j.z - cz) < 1.2 && Math.abs(j.y - cy) < 2) j.checkpoint = { x: cx, y: cy + 0.5, z: cz, guinada: j.guinada };
     }
     for (const it of itens) {
@@ -209,6 +324,8 @@ async function iniciar() {
   window.__CEW_TESTE = {
     // gancho de teste: so para posicionar sem depender de tempo (skill 10, passo 5)
     posicionar(x, y, z) { Object.assign(j, { x, y, z, vx: 0, vy: 0, vz: 0, noChao: false }); },
+    chao: (x, yTopo, z) => mundo.chao(x, yTopo, z),
+    parede: (x, y, z, dx, dz, dist) => mundo.parede(x, y, z, dx, dz, dist),
   };
 
   let ultimo = performance.now();

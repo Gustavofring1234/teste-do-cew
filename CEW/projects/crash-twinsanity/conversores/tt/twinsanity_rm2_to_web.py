@@ -36,6 +36,8 @@ Estrutura (little-endian), detalhes em especificacoes/tt.twinsanity.rm2.md:
     para objetos e cenario continuarem alinhados. Rotacao: os 3 angulos viram quaternion na ordem XYZ intrinseca
     (a mesma que o visualizador ja usava) - hipotese, a maioria das instancias tem rotacao zero.
   .sm2 (cenario): mesma arvore com os graficos na secao 6 e os modelos rigidos em graficos/6 (cabecalho 0x104).
+    As instancias da secao 0 tambem apontam para modelos especiais (graficos/7, niveis de detalhe): v1.6 troca o id
+    especial pelo modelo rigido mais detalhado (antes essas instancias se perdiam: a maior parte do cenario).
 """
 
 from __future__ import annotations
@@ -62,7 +64,7 @@ INFO = {
     "descricao": "Extrai texturas (PNG) e modelos rigidos (GLB com texturas embutidas) de um .rm2 do Crash Twinsanity (PS2).",
     "formatos_entrada": ["tt.twinsanity.rm2", "tt.twinsanity.sm2"],
     "destino": "glb",
-    "versao": "1.5",
+    "versao": "1.6",
     "papel": "conversor",
 }
 
@@ -72,6 +74,8 @@ ID_TEXTURAS, ID_MATERIAIS, ID_MODELOS = 0, 1, 2
 IDS_RIGIDOS = (3, 6)  # rm2: 3 (cabecalho 0x101); sm2: 6 (cabecalho 0x104)
 ID_SKINS = 4
 ID_CENARIO_SM2 = 0
+ID_ESPECIAIS_SM2 = 7  # sm2 graficos/7: modelos especiais (niveis de detalhe) -> ids rigidos a partir do byte 25
+OFF_LOD, LOD_VAZIO = 25, 0x61D950C9
 ID_CODIGO_RM2, ID_OBJETOS = 10, 0  # .rm2 secao 10/0: definicoes de objetos (nome em +16, tamanho em +12)
 CAMADAS_INSTANCIAS, ID_INSTANCIAS = range(8), 6  # .rm2 secoes 0..7, subsecao 6: instancias  # .sm2 secao 0: arvore do cenario com instancias (id do modelo rigido + matriz 4x4)
 PSMCT32, PSMT8 = 0x00, 0x13
@@ -406,6 +410,22 @@ def instancias_cenario(x: bytes, rigidos: set[int]) -> list[tuple[int, tuple[flo
     return saida
 
 
+def modelos_especiais(x: bytes | None, rigidos: set[int]) -> dict[int, int]:
+    """graficos/7 do .sm2: id especial -> id rigido do nivel de detalhe mais alto. Item: cabecalho com o numero de
+    niveis e as distancias, `0x61d950c9` nas vagas sem uso, e de 1 a 4 ids rigidos a partir do byte 25 (o primeiro e o
+    mais detalhado). Conferido nos 304 itens de Earth/Hub: todos tem o id rigido no byte 25."""
+    if not x:
+        return {}
+    saida = {}
+    for eid, it in itens(x, "modelos especiais"):
+        for k in range(OFF_LOD, len(it) - 3, 4):
+            rid = struct.unpack_from("<I", it, k)[0]
+            if rid in rigidos:
+                saida[eid] = rid
+                break
+    return saida
+
+
 def matriz_para_trs(m: tuple[float, ...]) -> tuple[list[float], list[float], list[float]]:
     """Matriz 4x4 coluna-maior -> (translacao, quaternion xyzw, escala). Ortonormaliza a rotacao
     (Gram-Schmidt): algumas matrizes do jogo tem cisalhamento numerico e o glTF exige TRS decomponivel."""
@@ -686,7 +706,8 @@ def converter(dados: bytes, esc: Escritor, opcoes: dict) -> dict:
         materiais = dict(itens(graf[ID_MATERIAIS], "materiais"))
         modelos = dict(itens(graf[ID_MODELOS], "modelos"))
         rig_bytes = {rid: x for k in IDS_RIGIDOS if k in graf for rid, x in itens(graf[k], "modelos rigidos")}
-        inst = instancias_cenario(topo[ID_CENARIO_SM2], set(rig_bytes))
+        lod0 = modelos_especiais(graf.get(ID_ESPECIAIS_SM2), set(rig_bytes))
+        inst = [(lod0.get(r_, r_), m) for r_, m in instancias_cenario(topo[ID_CENARIO_SM2], set(rig_bytes) | set(lod0))]
         modelos_rig: dict[int, tuple[list[dict], list[int]]] = {}
         for rid in {r_ for r_, _ in inst}:
             try:

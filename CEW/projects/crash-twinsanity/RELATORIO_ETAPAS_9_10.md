@@ -214,3 +214,159 @@ Plano: 3.190 traduzidas + 29 testadas, 3.048 pendentes, 1 reprovada. Haiku fez o
 - Skill 09: itens 2–6 de "O que falta na skill 09" (ordem a partir da entrada, 80 funcoes com `halt_baddata`, varredura de revisao,
   teste diferencial com gcc, automatizar no CEW) + a lista "Revisar" acima.
 - Skill 10: lista "O que falta na skill 10" (caixas/frutas, animacao, constantes reais do andar/pulo, laco 60 Hz, ligar funcoes traduzidas ao jogo).
+
+---
+
+## Skill 10 — Atualizacao 7 (2026-11-29) — mapa montado por pedacos e colisao do jogo (parado a pedido)
+
+### Feito
+- **Mapa em pedacos (quebra-cabeca)**: a secao 5 do `.sm2` liga os pedacos com matrizes. Novo
+  `conversores/tt/twinsanity_ligacoes_chunks.py` -> `web/dados/mapas/ligacoes.json` (134 `.sm2`, 338 ligacoes,
+  montagem por pedaco raiz). A praia agora carrega 11 pedacos do Earth/Hub (beach, huba, hubb, hubc, hubd, bossarea,
+  highpath, pier, totemex, docent + fundo alwayson). O barco `hubboat1` sai (posicao depende do caminho: transicao).
+- **Cenario incompleto corrigido** (`twinsanity_rm2_to_web.py` v1.6): instancias que apontam para modelos especiais
+  (graficos/7, LOD) eram perdidas. 132 cenarios republicados no manifesto (13.651 -> 25.803 instancias); manifesto valido;
+  `cew conversor-testar` APROVADO. Backup do manifesto antigo no scratchpad da sessao (apagavel num reboot).
+- **Entidades de todos os pedacos** (867 no total), cada uma com a matriz do seu pedaco; objetos por pedaco em `web/dados/objetos/<pedaco>.json`.
+- **Colisao do jogo** (nao a malha desenhada): novo `conversores/tt/twinsanity_colisao.py` -> `web/dados/colisao/*.bin`
+  (rm2 secao 9, 134 pedacos) + `superficies.json` (tabela de 28 superficies do `Default.rm2`, camada 7/5).
+  Regra do original (FUN_0024a028): solido para o Crash = flags & 0x40. Plantas/folhas nao colidem; agua (12) e
+  os tipos 5, 20, 24, 26 passam. Tipo 27 = barreira invisivel: as que ficam na fronteira com um vizinho montado
+  (barreiras de carregamento, 289 de 330 em Earth/Hub) sao abertas; as demais continuam bloqueando.
+- Formatos documentados em `especificacoes/tt.twinsanity.rm2.md`; passos em `log_conversores.jsonl`.
+- Depuracao: `jogo.html?pecas=beach,huba`, `?vista_cima_m=300`, `?colisao=ver` (colisao em arame por superficie).
+- Testes: nucleo 9/9; Playwright 5 aprovados (abre agora exige a montagem), 2 marcos opcionais ainda `fixme`.
+
+### Para conferir / proximo
+- A superficie da agua (12) e passavel: o Crash anda no fundo (23, 1,8 m abaixo). Os bits 0x300 do fundo do mar e
+  de 3/4/5/26 podem ser "perigo/afogar" — nao decodificado.
+- Desempenho real numa GPU (SwiftShader nao mede): 4.347 malhas, ~111 mil triangulos de colisao, carga ~2 s.
+- Itens da skill 10 que continuam: caixas/frutas com modelo, animacao, constantes do andar/pulo, laco 60 Hz, ceu.
+- Nada commitado desta etapa (os arquivos do projeto estao no .gitignore, exceto este relatorio e alguns de app/).
+
+---
+
+## Skill 10 — o que falta, desenvolvido (plano de trabalho, 2026-11-29)
+
+Mapa dos dados ja localizados (beach.rm2 / Default.rm2), usado nos itens abaixo:
+
+| Onde | O que e | Situacao |
+|---|---|---|
+| rm2 graficos/4 | skins (malha com pesos e indice de osso por vertice) | decodificado, sai na pose de ligacao |
+| rm2 graficos/5 | "blend skins" (173 KB na praia; provavel deformacao de rosto/boca) | hipotese, nao decodificado |
+| rm2 10/3 (OGI) | objeto grafico: juntas, caixas, malhas de colisao, refs a skin/modelo | so as refs de modelo decodificadas |
+| rm2 10/2 | animacoes (175 itens na praia) | nao decodificado |
+| rm2 10/1 | scripts de comportamento (403 na praia: `COM_CRASH_IDLE`, `COM_GENERIC_CHARACTER_WALK/SPIN/DOUBLE_JUMP`, `COM_CRASH_FALLING_DEATH`...) | nao decodificado |
+| rm2 10/0 | objetos (nome, slots de script, lista de OGIs) | parcial |
+| rm2 10/6 | sons (cabecalhos de 22 bytes + dados) | audio ja convertido (MH/MB -> OGG), vinculo nao |
+| rm2 graficos/1 | 142 materiais com nome (`CRATE_TNT_Top`, `lambert`...) e parametros de desenho | so o id da textura e lido |
+| rm2 secao 8 | sistemas de particulas (`WATERFALL_MIST1`, `WATER_SPLASH_1A`...) | nao decodificado |
+| camadas sub 3 / 4 | posicoes (vec4) / caminhos | nao usados |
+| camadas sub 7 | gatilhos com matriz (11 na praia) | nao decodificado |
+| camadas sub 8 | cameras (13 na praia, 187 bytes cada) | nao decodificado |
+| sm2 secao 5 | ligacoes entre pedacos + paredes de carregamento | **decodificado** (Atualizacao 7) |
+| sm2 graficos/7 | niveis de detalhe (distancias + ate 4 modelos) | so o nivel 0 usado |
+| rm2 secao 9 + Default camada 7/5 | colisao + 28 tipos de superficie | **decodificado** |
+| Startup/LevelSelect.txt | fases do jogo -> pedaco de entrada (`"nsanity isle and jungle bungle" -> levels\earth\hub\beach`) | lido, nao usado |
+| 22 videos PSS | cutscenes pre-renderizadas | **convertidos** para WebM |
+| Startup/Frontend.bin, Fonts/, Icons.psm | menus, fontes, icones | PSM convertido; resto nao |
+
+Regra para todos os itens (skills 03/09/10): cada constante ou regra vem com evidencia (endereco da funcao no
+SLUS_209.09 ou formato conferido nos dados), entra em `dados/configuracoes.json` / `especificacoes/`, e ganha teste.
+As funcoes ja traduzidas (`app/src/logica/slus_209-dc2fa7/`) servem para achar a logica pelo endereco.
+
+### 1. Animacao do Crash e dos inimigos
+**Objetivo:** personagens em `THREE.SkinnedMesh` com esqueleto e clipes de animacao; troca de clipe pelo estado.
+1. **Esqueleto (OGI, 10/3):** decodificar as juntas (hierarquia pai/filho, matriz de ligacao/inversa) - o OGI do Crash
+   (OGI 0) e o mais facil de conferir. Validacao: desenhar os ossos sobre a skin na pose de ligacao; cada osso deve cair
+   dentro da malha. Isso tambem resolve "partes rigidas de OGIs com varias juntas saem sem a transformacao da junta".
+2. **Pesos:** ja saem da skin (3 pesos + indice do osso nos bits baixos); mapear o indice local do sub-modelo para a junta do OGI.
+3. **Animacoes (10/2):** achar o formato (cabecalho com n de juntas/quadros, chaves de rotacao/translacao, provavel
+   compressao em inteiros de 16 bits) - comecar pela funcao do jogo que avalia a animacao por quadro (procurar no
+   pseudo-C quem le a secao 10/2 e escreve matrizes de junta; a traducao em JS ajuda a comparar). Converter para
+   `AnimationClip` (glTF com `animations` no proprio GLB da skin, ou JSON por objeto).
+4. **Ligar estado -> animacao:** os scripts (10/1) tem nomes de estado (`COM_CRASH_IDLE`, `..._WALK`, `..._SPIN`,
+   `..._STANDING_JUMP`, `..._DOUBLE_JUMP`, `..._RUNNING_JUMP`, `COM_CRASH_FALLING_DEATH`); o vinculo estado -> id de
+   animacao deve estar no script ou no objeto. No nucleo (`jogador.js`) os estados ja existem (ocioso, andando, pulando,
+   girando, caindo): mapear 1 para 1 e misturar com `AnimationMixer.crossFadeTo`.
+5. **Rosto (graficos/5, blend skins):** decodificar como morph targets (`morphAttributes`) - baixa prioridade.
+6. **Inimigos:** mesmo caminho (objeto -> OGI -> skin + animacoes). Comecar pelos da praia que ja tem modelo
+   (caranguejo `act_GLOBAL_CRAB`, minhoca `act_EARTH_WORM9`, gaivota).
+**Pronto quando:** o Crash anda/pula/gira com a animacao certa; teste Playwright confere o clipe ativo por estado em
+`__CEW_ESTADO.animacao`; inimigos da praia animados em ocioso.
+
+### 2. Shaders e materiais (o visual do PS2)
+Hoje tudo e `MeshBasicMaterial` com textura + cor do vertice + `alphaTest`. Falta:
+1. **Decodificar os materiais (graficos/1):** cada um tem nome, n de passadas e blocos com registradores do GS do PS2
+   (ALPHA = mistura, TEST = corte de alfa, CLAMP/repeticao, TEX1 = filtro). Traduzir: ALPHA -> `blending`
+   (normal, aditivo, subtrativo, multiplicativo), TEST -> `alphaTest`/`alphaFunc`, CLAMP -> `wrapS/T`, dupla face, `depthWrite`.
+2. **Cor do vertice do PS2:** no GS, 0x80 = 1,0 (a cor pode passar de 1, "dobro de brilho"). Conferir se o conversor
+   divide por 128 ou 255 e, se preciso, um `ShaderMaterial` com `cor * 2` - diferenca visivel de brilho.
+3. **Efeitos que provavelmente estao nos materiais/codigo:** rolagem de UV (agua, cachoeira, lava), mapa de ambiente
+   (brilho do metal/agua), materiais em varias passadas (detalhe + sombra), piscar/pulsar de cristais. Cada um com
+   evidencia no material ou na funcao que o anima.
+4. **Neblina e ceu por fase:** a cor/distancia da neblina e o skydome (sm2 secao 0 comeca com o id do ceu;
+   o `alwayson` traz montanha/nuvens) - hoje a neblina e fixa e o fundo e preto.
+5. **Niveis de detalhe:** usar as distancias do graficos/7 com `THREE.LOD` (hoje so o nivel 0) - tambem ajuda o desempenho.
+6. **Particulas (secao 8):** respingo da agua (a superficie 12 ja aponta as particulas 209/210/211), nevoa da
+   cachoeira, poeira dos passos (u16 da tabela de superficies). `THREE.Points`/instancias com textura.
+**Pronto quando:** comparacao visual (SSIM, skill 06) contra capturas do jogo em `referencias/` na praia, na selva e na agua.
+
+### 3. IA e comportamento dos personagens
+1. **Formato dos scripts (10/1):** estados nomeados, cada um com condicoes e comandos (mover, tocar animacao, som,
+   mudar de estado, dano). Achar o interpretador no SLUS (a funcao que percorre o script por quadro; procurar quem le
+   10/1 a partir do objeto) e usar a traducao JS dele como referencia.
+2. **Interpretador no nucleo** (`src/nucleo/comportamentos.js`, sem motor, testavel em Node): executa os estados do script
+   com passo fixo; os comandos chamam adaptadores (animacao, som, fisica).
+3. **Dados de navegacao:** posicoes (camada sub 3) e caminhos (sub 4) para patrulhas; gatilhos (sub 7) para "ver o jogador".
+4. **Ordem:** inimigos simples da praia (caranguejo anda de lado, minhoca sai do chao, gaivota voa) -> NPCs -> chefes
+   (bossarea: Mechabandicoot). Dano ao Crash, morte do inimigo pelo giro/pulo, contagem de vidas.
+5. **Caixas e frutas:** comportamento vem do mesmo sistema (caixa de fruta, TNT, Nitro, ponto de controle); o modelo
+   visivel vem de outra tabela do OGI de 632 bytes (ainda nao achada).
+**Pronto quando:** teste do nucleo em Node com um script real (ex.: caranguejo) e marco Playwright "inimigo reage ao giro".
+
+### 4. Cutscenes e telas de carregamento
+1. **Videos (22 WebM ja convertidos):** descobrir quando cada um toca (abertura, fim de mundo, transicoes). Fonte:
+   nomes em `Extras\Storyboards\...` no SLUS e as chamadas de video no codigo (`_sceMpeg...`). Tocador em tela cheia
+   com "pular" (botao), musica/sons pausados, retomando o jogo no ponto certo.
+2. **Cutscenes no motor:** cameras da camada sub 8 (posicao, alvo, trilho) + animacoes + scripts. Depende dos itens 1 e 3;
+   comecar pela camera (que tambem resolve a camera do jogo, hoje fixa atras do Crash).
+3. **Tela de carregamento:** entre fases (item 5), com imagem PSM e dica/texto (Fonts/, Frontend.bin); barra de
+   progresso real do carregamento dos GLBs.
+4. **Menus:** `Frontend.bin` (titulo, pausa, opcoes) - decodificar depois; hoje ha so a pausa simples.
+**Pronto quando:** abrir o jogo toca a abertura (com pular), e trocar de fase mostra a tela de carregamento.
+
+### 5. Parametros de carregamento do mapa ("a partir de um ponto carrega a fase")
+O que ja se sabe: cada `.sm2` lista vizinhos com **parede de carregamento** (quadrilatero na fronteira) e o jogo fecha a
+passagem com barreiras invisiveis (superficie 27) enquanto o vizinho carrega; `LevelSelect.txt` da a fase e o
+pedaco de entrada; ligacoes de tipo 1/3 trazem um bloco de oclusao (o que esconder atras de paredes).
+1. **Carregamento por streaming:** em vez de montar o hub inteiro de uma vez, carregar o pedaco atual + vizinhos diretos;
+   ao atravessar uma parede de carregamento, carregar os vizinhos do novo pedaco e descarregar os distantes. A barreira 27
+   daquela fronteira fica fechada ate o vizinho terminar de carregar (comportamento do original).
+2. **Troca de fase:** ligacao para outra pasta (ex.: `hubd -> levels\earth\docamok\docamok1` = "totem hokum",
+   `pier -> hubboat1` = transicao para o gelo) = mudanca de fase: tela de carregamento, nova raiz, video se houver.
+   Confirmar com os gatilhos (camada sub 7) e com os tipos de ligacao (0/1/2/3) - o tipo 2 so aparece em beach->bossarea.
+3. **Oclusao:** decodificar o bloco dos tipos 1/3 (vertices, planos e tabela de faces) para nao desenhar o que esta atras.
+4. **Ponto de entrada:** de onde o Crash nasce ao entrar por cada ligacao (provavel gatilho/posicao perto da parede).
+**Pronto quando:** andar da praia ate a selva carrega os pedacos sob demanda (teste: quantidade de pedacos ativos muda
+ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregamento.
+
+### 6. Outros itens
+- **Camera do original:** cameras/trilhos da camada sub 8 por regiao (hoje camera fixa).
+- **Constantes reais de andar/pular/girar:** achar o controlador do Crash (leitura dos analogicos em `+0x520/+0x524`,
+  tabela 0x3069b0); os valores provisorios estao em `dados/configuracoes.json` com fonte `manual`.
+- **Laco principal 60 Hz** com evidencia.
+- **Perigos de superficie:** bits 0x300 da tabela (fundo do mar 23, tipos 3/4/5/26) - provavel afogar/morrer/escorregar;
+  confirmar no codigo que trata o contato (FUN_0024a028 e vizinhas) e ligar ao ponto de controle.
+- **Sons:** passos pela superficie (u16 da tabela), sons dos objetos (10/6) e musica por area.
+- **Desempenho:** juntar as malhas por pedaco/material (hoje 4.347 malhas), LOD, testar numa GPU real e no celular.
+- **HUD e progresso:** vidas, frutas, caixas por fase, salvamento (`adaptadores/salvamento.js`).
+- **Confirmacao final:** `cew check --sessao-s 30`, `cew jogavel avaliar` e voce joga e confirma (`cew jogavel confirmar`).
+
+### Ordem sugerida
+1. Camera + streaming de mapa (itens 5 e 6) - base para todo o resto e corrige o desempenho.
+2. Esqueleto + animacao do Crash (item 1).
+3. Materiais/shaders basicos e ceu (item 2) - maior ganho visual.
+4. Scripts/IA dos inimigos da praia + caixas e frutas (item 3).
+5. Cutscenes e telas de carregamento (item 4).
+6. Perigos, sons, HUD, constantes reais; depois os outros mundos.
