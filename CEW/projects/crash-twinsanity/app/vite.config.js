@@ -11,6 +11,7 @@ export default defineConfig({
     // duas paginas: o visualizador de assets (index) e a fase jogavel (jogo, skill 10)
     rollupOptions: { input: { index: resolve(import.meta.dirname, 'index.html'), jogo: resolve(import.meta.dirname, 'jogo.html') } },
   },
-  server: { port: 5173, strictPort: false },
-  preview: { port: 4173, strictPort: false },
+  // .app.github.dev: endereco encaminhado do Codespace (o Vite recusa hosts desconhecidos)
+  server: { port: 5173, strictPort: false, allowedHosts: ['.app.github.dev'] },
+  preview: { port: 4173, strictPort: false, allowedHosts: ['.app.github.dev'] },
 });
