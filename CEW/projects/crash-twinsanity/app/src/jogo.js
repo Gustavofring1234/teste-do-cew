@@ -213,27 +213,70 @@ async function iniciar() {
   const geoItem = new THREE.BoxGeometry(0.5, 0.5, 0.5);
   const geoMarca = new THREE.OctahedronGeometry(0.3);
   const resumoCenas = {};
-  // criaturas: animacao de ocio pelo script inicial (slot 0) do objeto (dados/scripts/<pedaco>.json): 1o DoAnim de um
-  // sub-script *_IDLE que ele chama (ex.: COM_GLOBAL_CRAB_IDLE -> anim 32), senao o do proprio script, senao o de
-  // outro sub-script; so vale clipe que exista no GLB
-  const mixersCriaturas = [];
+  // criaturas (dados/scripts/<pedaco>.json, scripts e sub-scripts do objeto com nome e DoAnims):
+  // - ocio: 1o DoAnim de sub-script *_IDLE do script inicial (slot 0), senao o do proprio, senao outro sub-script
+  // - reacao, com o Crash a menos de raio_reacao_criatura_m: o script de reacao que a criatura tiver, pelo nome
+  //   (SCARED, TAKEOFF, DEFEND, ANGRY_CHARGE, ATTACK, SHOOT..., FLUTTER, LOOKAROUND)
+  // - golpe, com o Crash girando a menos de raio_golpe_giro_m: DAMAGED_SPIN / *_SPUN / *_HIT, uma vez, e volta
+  // so valem clipes que existam no GLB; raios provisorios (configuracoes.json, fonte manual)
+  const REACOES = [/_SCARED$/, /_TAKEOFF$/, /_DEFEND$/, /_ANGRY_CHARGE$/, /_ATTACK(_MELEE|_PRIMARY)?$/, /_SHOOT/, /_FLUTTER$/, /_LOOKAROUND$/];
+  const GOLPES = [/_DAMAGED_SPIN$/, /_SPUN$/, /_HIT$/, /_DAMAGED$/];
+  const criaturas = [];
   let criaturasAnimadas = 0;
-  const animarCriatura = (m, scriptsObj) => {
+  const animarCriatura = (m, scriptsObj, nome) => {
     const s0 = scriptsObj?.scripts.find((x) => x.slot === 0);
     if (!s0) return;
+    const todos = [];
+    for (const s of scriptsObj.scripts) for (const x of [s, ...(s.subscripts || [])]) if (!todos.some((t) => t.nome === x.nome)) todos.push(x);
+    const clipeDe = (lista) => {
+      for (const id of lista.flatMap((x) => x.doanim.flatMap((d) => d.animacoes))) {
+        const c = m.userData.clipes.find((k) => k.name === `anim_${id}`);
+        if (c) return c;
+      }
+      return null;
+    };
     const subs = s0.subscripts || [];
-    const candidatos = [...subs.filter((x) => /_IDLE$/.test(x.nome)), s0, ...subs.filter((x) => !/_IDLE$/.test(x.nome))]
-      .flatMap((x) => x.doanim.flatMap((d) => d.animacoes));
-    let clipe = null;
-    for (const id of candidatos) { clipe = m.userData.clipes.find((c) => c.name === `anim_${id}`); if (clipe) break; }
-    if (!clipe) return;
-    const mx = new THREE.AnimationMixer(m);
-    const acao = mx.clipAction(clipe);
-    acao.play();
-    acao.time = Math.random() * clipe.duration;   // fora de fase entre criaturas iguais
-    mixersCriaturas.push(mx);
+    const ocio = clipeDe([...subs.filter((x) => /_IDLE$/.test(x.nome)), s0, ...subs.filter((x) => !/_IDLE$/.test(x.nome))]);
+    if (!ocio) return;
+    const porNome = (regras) => { for (const r of regras) { const c = clipeDe(todos.filter((x) => r.test(x.nome) && !/ATTACK_CRAB/.test(x.nome))); if (c) return c; } return null; };
+    const reacao = porNome(REACOES);
+    const golpe = porNome(GOLPES);
+    const mixer = new THREE.AnimationMixer(m);
+    const acoes = { ocio: mixer.clipAction(ocio), reacao: reacao && mixer.clipAction(reacao), golpe: golpe && mixer.clipAction(golpe) };
+    if (acoes.golpe) { acoes.golpe.setLoop(THREE.LoopOnce, 1); acoes.golpe.clampWhenFinished = true; }
+    acoes.ocio.play();
+    acoes.ocio.time = Math.random() * ocio.duration;   // fora de fase entre criaturas iguais
+    criaturas.push({ m, mixer, acoes, modo: 'ocio', nome, clipes: { ocio: ocio.name, reacao: reacao?.name ?? null, golpe: golpe?.name ?? null }, golpes: 0 });
     criaturasAnimadas++;
   };
+  const trocar = (c, modo) => {
+    const nova = c.acoes[modo];
+    if (!nova || c.modo === modo) return;
+    nova.reset().play();
+    c.acoes[c.modo].crossFadeTo(nova, modo === 'golpe' ? 0.08 : 0.3, false);
+    c.modo = modo;
+  };
+  let girosVistos = 0;
+  const atualizarCriaturas = (dt) => {
+    let reagindo = 0;
+    // giro como evento (contador do nucleo): conta mesmo se comecou e acabou entre dois quadros lentos
+    const girando = j.giro > 0 || j.giros > girosVistos;
+    girosVistos = j.giros;
+    for (const c of criaturas) {
+      const d = Math.hypot(c.m.position.x - j.x, c.m.position.z - j.z);
+      const perto = d < cfg.raio_reacao_criatura_m && Math.abs(c.m.position.y - j.y) < 4;
+      if (c.modo === 'golpe' && c.acoes.golpe.isRunning()) { /* termina o golpe */ }
+      else if (girando && c.acoes.golpe && d < cfg.raio_golpe_giro_m && Math.abs(c.m.position.y - j.y) < 2) { trocar(c, 'golpe'); c.golpes++; golpesCriaturas++; }
+      else trocar(c, perto && c.acoes.reacao ? 'reacao' : 'ocio');
+      if (c.modo !== 'ocio') reagindo++;
+      c.mixer.update(dt);
+    }
+    if (reagindo !== ultimoReagindo || golpesCriaturas !== golpesPublicados) {
+      ultimoReagindo = reagindo; golpesPublicados = golpesCriaturas;
+      estado({ criaturas_reagindo: reagindo, golpes_criaturas: golpesCriaturas });
+    }
+  };
+  let ultimoReagindo = -1, golpesCriaturas = 0, golpesPublicados = 0;
   const pVec = new THREE.Vector3(), qPeca = new THREE.Quaternion(), qEnt = new THREE.Quaternion();
   await Promise.all(pecas.filter((p) => !p.chunk.endsWith('\\alwayson')).map(async (p) => {
     const raiz = p.chunk === CHUNK_RAIZ;
@@ -259,7 +302,7 @@ async function iniciar() {
         m.position.copy(pos);
         m.quaternion.copy(qPeca);
         if (e.rotacao) m.quaternion.multiply(qEnt.set(...e.rotacao));
-        if (m.userData.clipes.length) animarCriatura(m, scriptsPeca[String(e.propriedades?.objeto_id)]);
+        if (m.userData.clipes.length) animarCriatura(m, scriptsPeca[String(e.propriedades?.objeto_id)], e.tipo_original);
         comModelo++;
       } else {
         m = new THREE.Mesh(ehItem ? geoItem : geoMarca, new THREE.MeshBasicMaterial({ color: CORES[e.categoria] ?? 0xffffff }));
@@ -411,6 +454,7 @@ async function iniciar() {
     posicionar(x, y, z) { Object.assign(j, { x, y, z, vx: 0, vy: 0, vz: 0, noChao: false }); },
     chao: (x, yTopo, z) => mundo.chao(x, yTopo, z),
     parede: (x, y, z, dx, dz, dist) => mundo.parede(x, y, z, dx, dz, dist),
+    criaturas: () => criaturas.map((c) => ({ nome: c.nome, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes })),
   };
 
   let ultimo = performance.now();
@@ -419,7 +463,7 @@ async function iniciar() {
     if (!pausado) {
       const dtQuadro = Math.min(0.1, (agora - ultimo) / 1000);
       animar(dtQuadro);
-      for (const mx of mixersCriaturas) mx.update(dtQuadro);
+      atualizarCriaturas(dtQuadro);
     }
     ultimo = agora;
     corpo.position.set(j.x, j.y, j.z);

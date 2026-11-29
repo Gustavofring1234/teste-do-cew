@@ -455,3 +455,10 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   Montagem da praia: 867 entidades, **3 marcadores** restantes (antes: caixas/frutas todas marcadores). So a fruta gira.
 - Camera do original (camadas sub 8, 187 B): sao gatilhos (quat, posicao, meia-dimensao) com poucos bytes de parametro
   e preenchimento 0xcdcd; parametros devem apontar para posicoes/caminhos (sub 3/4) - nao decodificado.
+
+### Atualizacao 9e — criaturas reagem ao Crash
+- Tres modos por criatura, com scripts escolhidos pelo nome nos dados: ocio (longe), reacao (Crash a menos de
+  `raio_reacao_criatura_m`: SCARED/TAKEOFF/DEFEND/ANGRY_CHARGE/ATTACK/SHOOT/FLUTTER/LOOKAROUND) e golpe (Crash girando a
+  menos de `raio_golpe_giro_m`: DAMAGED_SPIN/*_SPUN/*_HIT, uma vez). Ex.: caranguejo ocio 32 -> CRAB_ATTACK 35 -> golpe 627.
+- Raios provisorios em configuracoes.json (fonte manual): a distancia real esta nas condicoes 47/91/92 dos scripts.
+- Teste novo `tests/criaturas.spec.js` (reacao ao se aproximar + golpe com o giro); 6 aprovados, 2 `fixme`.
