@@ -183,7 +183,7 @@ async function iniciar() {
   const loader = new GLTFLoader();
   const glb = (assetId) => {
     if (!cacheGlb.has(assetId)) {
-      cacheGlb.set(assetId, loader.loadAsync(manifesto.url(manifesto.get(assetId))).then((g) => { semLuz(g.scene); return g.scene; }));
+      cacheGlb.set(assetId, loader.loadAsync(manifesto.url(manifesto.get(assetId))).then((g) => { semLuz(g.scene); return g; }));
     }
     return cacheGlb.get(assetId);
   };
@@ -194,13 +194,15 @@ async function iniciar() {
     if (!ids.length) return null;
     const grupo = new THREE.Group();
     // SkeletonUtils.clone: skins com esqueleto (OGI) precisam de ossos proprios em cada copia
-    for (const cena3d of await Promise.all(ids.map(glb))) grupo.add(clonarComEsqueleto(cena3d));
+    const clipes = [];
+    for (const g of await Promise.all(ids.map(glb))) { grupo.add(clonarComEsqueleto(g.scene)); clipes.push(...g.animations); }
     grupo.updateMatrixWorld(true);
     grupo.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.update(); });  // caixa da skin usa as matrizes dos ossos
     const caixa = new THREE.Box3().setFromObject(grupo);
     const pe = new THREE.Group();
     grupo.position.y = -caixa.min.y;
     pe.add(grupo);
+    pe.userData.clipes = clipes;
     return pe;
   }
 
@@ -272,6 +274,55 @@ async function iniciar() {
   }
   estado({ modelo_jogador: modeloCrash ? 'skin' : 'capsula' });
 
+  // animacao do Crash pelo estado do nucleo: estado -> script do original (secao 10/1, pelo nome) -> 1o DoAnim do
+  // script -> slot -> animacao (secao 10/2) = clipe anim_<id> do GLB (conversores/tt/twinsanity_scripts.py).
+  const ESTADO_SCRIPT = { parado: 'COM_CRASH_IDLE', ocioso: 'COM_CRASH_IDLE', andando: 'COM_CRASH_RUN',
+    caindo: 'COM_GENERIC_CHARACTER_LONG_FALL', girando: 'COM_CRASH_SPIN' };
+  const scriptDoEstado = () => (j.estado === 'pulando'
+    ? (Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP')
+    : ESTADO_SCRIPT[j.estado]);
+  const UMA_VEZ = new Set(['COM_GENERIC_CHARACTER_RUNNING_JUMP', 'COM_GENERIC_CHARACTER_STANDING_JUMP', 'COM_CRASH_SPIN']);
+  let mixer = null, acaoAtual = null, scriptAtual = null, clipeAtual = null;
+  const vistos = { pulos: j.pulos, giros: j.giros };
+  const historico = [];   // scripts tocados, em ordem (os testes conferem sem depender da taxa de quadros)
+  const scriptsCrash = modeloCrash
+    ? await json(`./dados/scripts/${FASE}.json`).then((d) => d.objetos[String(spawnCrash.propriedades?.objeto_id ?? 0)]?.scripts || []).catch(() => [])
+    : [];
+  const animDoScript = (nome) => scriptsCrash.find((x) => x.nome === nome && x.doanim.some((d) => d.animacoes.length))
+    ?.doanim.find((d) => d.animacoes.length);
+  if (modeloCrash?.userData.clipes.length && scriptsCrash.length) mixer = new THREE.AnimationMixer(modeloCrash);
+  const animar = (dt) => {
+    if (!mixer) return;
+    let nome = scriptDoEstado();
+    // pulo e giro sao eventos (como no original, o botao dispara o script): valem mesmo se o estado ja mudou
+    // entre dois quadros; e o clipe de uma vez segue ate o fim antes do proximo estado (ex.: pulo -> queda)
+    let forcar = false;
+    if (j.pulos > vistos.pulos) { nome = Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP'; forcar = true; }
+    if (j.giros > vistos.giros) { nome = 'COM_CRASH_SPIN'; forcar = true; }
+    vistos.pulos = j.pulos; vistos.giros = j.giros;
+    if (!forcar && UMA_VEZ.has(scriptAtual) && acaoAtual?.isRunning() && !j.noChao === /JUMP$/.test(scriptAtual)) nome = scriptAtual;
+    if (!forcar && scriptAtual === 'COM_CRASH_SPIN' && acaoAtual?.isRunning()) nome = scriptAtual;
+    if (forcar || nome !== scriptAtual) {
+      scriptAtual = nome;
+      const d = animDoScript(nome);
+      const clipe = d && modeloCrash.userData.clipes.find((c) => c.name === `anim_${d.animacoes[0]}`);
+      if (clipe) {
+        const nova = mixer.clipAction(clipe);
+        nova.reset();
+        nova.setLoop(UMA_VEZ.has(nome) ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+        nova.clampWhenFinished = true;
+        nova.play();
+        if (acaoAtual && acaoAtual !== nova) acaoAtual.crossFadeTo(nova, Math.max(0.05, d.mistura_s), false);
+        acaoAtual = nova;
+      }
+      clipeAtual = clipe?.name ?? null;
+      historico.push(`${nome}:${clipe?.name ?? '-'}`);
+      if (historico.length > 50) historico.shift();
+      estado({ animacao: { estado: j.estado, script: nome, clipe: clipe?.name ?? null, historico: [...historico] } });
+    }
+    mixer.update(dt);
+  };
+
   // camera: atras do Crash, guinada inicial do spawn; "cima" anda para longe da camera
   const camGuinada = guinada0;
   const fwd = new THREE.Vector3(Math.sin(camGuinada), 0, Math.cos(camGuinada));
@@ -335,9 +386,12 @@ async function iniciar() {
   let ultimo = performance.now();
   const quadro = (agora) => {
     laco.passo(agora - ultimo);
+    if (!pausado) animar(Math.min(0.1, (agora - ultimo) / 1000));
     ultimo = agora;
     corpo.position.set(j.x, j.y, j.z);
-    corpo.rotation.y = j.guinada + (j.giro > 0 ? (1 - j.giro / cfg.duracao_giro_s) * Math.PI * 6 : 0);
+    // giro: com o clipe do original (COM_CRASH_SPIN, raiz gira em Y) o corpo so segue a guinada; sem ele, giro sintetico
+    const giroSintetico = j.giro > 0 && !(scriptAtual === 'COM_CRASH_SPIN' && clipeAtual);
+    corpo.rotation.y = j.guinada + (giroSintetico ? (1 - j.giro / cfg.duracao_giro_s) * Math.PI * 6 : 0);
     for (const it of itens) if (!it.pego) it.m.rotation.y += 0.03;
     posicionarCamera(true);
     renderer.render(cena, camera);

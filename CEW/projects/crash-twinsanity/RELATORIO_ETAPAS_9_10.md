@@ -402,3 +402,32 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
 - **Estado -> animacao**: nao se sabe qual slot e ocioso/andar/pular. Pela inspecao: `anim_499`/`anim_0` parecem ocioso,
   `anim_2` corrida, `anim_14` cambalhota - so chute; a ligacao certa vem dos scripts (10/1, `COM_CRASH_IDLE`...).
 - Bloco facial depois dos quadros e graficos/5 (blend skins); partes rigidas presas a juntas (OGI com modelos rigidos).
+
+---
+
+## Skill 10 — Atualizacao 9 (2026-11-29) — scripts de comportamento (10/1) e animacao por estado
+
+### Feito
+- **Formato dos scripts decodificado** (`conversores/tt/twinsanity_scripts.py`): cabecalhos (ligam ao script principal) e
+  principais (estados -> corpos -> condicao + cadeia de comandos). Tabela de tamanho dos comandos do PS2 do Twinsanity
+  Editor, calibrada nos dados (2o bloco comeca no id 512). **37.208/37.208 scripts de todos os .rm2 lidos ate o ultimo byte.**
+- **DoAnim (comando 9)**: o 6o argumento traz ate 4 slots da lista de animacoes do objeto; o 2o e o tempo de mistura.
+  Isso fecha a cadeia objeto -> slot de script -> DoAnim -> slot -> animacao (10/2) -> clipe `anim_<id>` do GLB.
+  Crash: IDLE -> anim 0, WALK -> 1, RUN -> 2, SPIN -> 168, pulos -> 4/5/13, quedas -> 7, aterrissagens -> 6/60/283.
+- `web/dados/scripts/<pedaco>.json` para os 13 .rm2 de Earth/Hub (scripts por objeto e animacoes de cada DoAnim).
+- **Giro do original**: a anim 168 tem 1 junta (so a raiz: gira em Y ~2 voltas em 9 quadros e achata a escala Y).
+  O conversor passou a aceitar animacoes so da raiz: 721 skins republicadas, 7.861 clipes (antes 7.629).
+- **Jogo**: o Crash troca de clipe pelo estado do nucleo, com o script escolhido pelo nome (parado/ocioso -> COM_CRASH_IDLE,
+  andando -> COM_CRASH_RUN, caindo -> LONG_FALL, pulando -> STANDING/RUNNING_JUMP, girando -> COM_CRASH_SPIN), mistura
+  do proprio DoAnim. Pulo e giro sao eventos (valem mesmo com quadros lentos) e o clipe de uma vez termina antes do
+  proximo; com o clipe do giro, o giro sintetico do corpo sai. `__CEW_ESTADO.animacao` traz estado, script, clipe e historico.
+- Testes: marcos `navegacao` (IDLE -> anim 0, RUN -> anim 2) e `acao_principal` (pulo -> anim 4/5, giro -> anim 168) conferem
+  a animacao; nucleo 9/9; Playwright 5 aprovados (2 `fixme`).
+
+### Escolhas e pendencias
+- O vinculo estado do nucleo -> script e por nome (o original troca de script por condicoes/mensagens que ainda nao
+  interpretamos). WALK (anim 1) nao e usado: o nucleo tem uma so velocidade (7 m/s provisoria) e usa RUN.
+- Bits do DoAnim (0x3ff1/0x2ff1/0xaff1) e argumentos 2-4 nao decodificados; varios slots = escolha (aleatoria?) do jogo,
+  hoje usa o primeiro. Variacoes de ocio (363, 317...) nao tocam.
+- Proximo: interpretar condicoes/comandos para os inimigos da praia (caranguejo, minhoca, gaivota) e animar as criaturas
+  em ocioso pelo script COM_*_DEFAULT/IDLE delas; aterrissagem (SOFT/HARD_LAND) quando o nucleo expuser o evento.

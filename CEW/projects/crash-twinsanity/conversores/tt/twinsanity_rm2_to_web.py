@@ -611,7 +611,7 @@ def esqueletos_das_skins(topo: dict[int, bytes], skins: set[int]) -> dict[int, t
                 if aid not in cache:
                     cache[aid] = esq.ler_animacao(anims[aid])
                 a = cache[aid]
-                if a is None or len(a["juntas"]) != len(juntas):
+                if a is None or len(a["juntas"]) not in (len(juntas), 1):  # 1 junta = so a raiz (ex.: giro do Crash, anim 168)
                     continue
                 vistos.add(aid)
                 lista.append((f"anim_{aid}", a, {"animacao": aid, "objeto": nome.rsplit("|", 1)[-1], "slot": slot,

@@ -1,0 +1,217 @@
+"""Scripts de comportamento do Crash Twinsanity (.rm2 secao 10/1) -> estrutura (estados, corpos, condicoes, comandos).
+
+Modulo do projeto crash-twinsanity (skill 10), escrito pelo agente em 2026-11-29.
+Fonte cruzada: Twinsanity Editor (Smartkin, MIT), Twinsanity/Items/Code/Script.cs e DefaultEnums.cs (tabela de tamanho
+dos comandos do PS2 e nomes de comandos/condicoes). Conferido: o parser consome cada script ate o ultimo byte.
+
+Item: u16 id, u8 mascara, u8 flag (0 = principal, != 0 = cabecalho).
+  Cabecalho: u32 n, n x (i32 id do principal + 1, u32 atribuicao).
+  Principal: i32 n, nome, i32 n estados, i32 unidade inicial; estados em lista ligada:
+    u16 bits (& 0x1f = n corpos, 0x1000 = slot, 0x4000 = tem SupportType1, 0x8000 = proximo), i16 script/slot;
+    SupportType1: u8 nb, u8 nf, u16 versao, u32 bits, nf x f32, nb x u8.
+  Depois, para cada estado com corpos, a lista ligada de corpos:
+    i32 bits (& 0xff = n comandos, 0x200 = condicao, 0x400 = indice de estado destino, 0x800 = proximo corpo);
+    [i32 estado destino] [condicao: u32 (id & 0xffff, nao = bit 16, parametro = >> 17), f32 intervalo, f32 limiar, f32 inverso]
+    [comandos: u32 (id & 0xffff, 0x1000000 = proximo), (tamanho[id] - 12) / 4 argumentos u32].
+"""
+
+from __future__ import annotations
+
+import struct
+
+TAMANHO_PS2 = [
+    0x0C, 0x80, 0x0C, 0x20, 0x10, 0x0C, 0x00, 0x0C, 0x30, 0x24, 0x30, 0x48, 0x94, 0x0C, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x00, 0x00, 0x00, 0x10, 0x10, 0x00, 0x00, 0x10, 0x10, 0x20, 0x00, 0x10,
+    0x00, 0x10, 0x10, 0x0C, 0x0C, 0x00, 0x00, 0x0C, 0x14, 0x00, 0x10, 0x00, 0x50, 0x10, 0x00, 0x30, 0x30, 0x30, 0x0C, 0x20, 0x0C, 0x0C, 0x1C, 0x40, 0x14, 0x10, 0x00, 0x10, 0x60, 0x0C, 0x20, 0x0C,
+    0x30, 0x1C, 0x0C, 0x10, 0x14, 0x18, 0x30, 0x0C, 0x50, 0x00, 0x10, 0x10, 0x30, 0x0C, 0x14, 0x10, 0x50, 0x0C, 0x94, 0x94, 0x0C, 0x10, 0x28, 0x1C, 0x20, 0x10, 0x10, 0x10, 0x10, 0x10, 0x30, 0x10,
+    0xC0, 0x0C, 0x0C, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x20, 0x10, 0x00, 0x60, 0x20, 0x0C, 0x0C, 0x30, 0x1C, 0x0C, 0x0C, 0x0C, 0x14, 0x14, 0x0C, 0x0C, 0x14, 0x10, 0x0C, 0x10, 0x20, 0x0C, 0x10,
+    0x0C, 0x0C, 0x1C, 0x0C, 0x10, 0x0C, 0x0C, 0x0C, 0x14, 0x14, 0x14, 0x10, 0x10, 0x10, 0x10, 0x0C, 0x0C, 0x10, 0x10, 0x0C, 0x1C, 0x14, 0x18, 0x0C, 0x1C, 0x20, 0x10, 0x10, 0x10, 0x10, 0x98, 0x0C,
+    0x0C, 0x0C, 0x14, 0x10, 0x18, 0x40, 0x10, 0x10, 0x30, 0x14, 0x18, 0x14, 0x10, 0x10, 0x0C, 0x0C, 0x14, 0x30, 0x30, 0x30, 0x14, 0x0C, 0x0C, 0x10, 0x10, 0x14, 0x0C, 0x1C, 0x24, 0x20, 0x24, 0x10,
+    0x10, 0x30, 0x14, 0x0C, 0x0C, 0x30, 0x18, 0x20, 0x18, 0x18, 0x0C, 0x10, 0x2C, 0x14, 0x0C, 0x0C, 0x10, 0x10, 0x10, 0x0C, 0x0C, 0x0C, 0x10, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+] + [0x00] * (9 * 32) + [  # ids 224-511 sem argumentos; o 2o bloco comeca no id 512 (calibrado: 100% dos scripts fecham)
+    0x14, 0x10, 0x40, 0x10, 0x10, 0x0C, 0x14, 0x0C, 0x0C, 0x14, 0x0C, 0x3C, 0x18, 0x40, 0x2C, 0x10, 0x10, 0x10, 0x20, 0x0C, 0x10, 0x10, 0x14, 0x0C, 0x10, 0x10, 0x0C, 0x1C, 0x24, 0x80, 0x0C, 0x24,
+    0x30, 0x48, 0x40, 0x00, 0x30, 0x50, 0x10, 0x0C, 0x0C, 0x10, 0x0C, 0x18, 0x0C, 0x40, 0x10, 0x18, 0x0C, 0x10, 0x0C, 0x40, 0x40, 0x40, 0x0C, 0x0C, 0x00, 0x10, 0x10, 0x10, 0x00, 0x18, 0x54, 0x14,
+    0x10, 0x1C, 0x10, 0x10, 0x20, 0x10, 0x4C, 0x54, 0x0C, 0x10, 0x10, 0x10, 0x0C, 0x10, 0x10, 0x3C, 0x10, 0x10, 0x14, 0x18, 0x18, 0x10, 0x0C, 0x0C, 0x0C, 0x0C, 0x24, 0x28, 0x0C, 0x10, 0x0C, 0x0C,
+    0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x10, 0x10, 0x10, 0x18, 0x0C, 0x10, 0x10, 0x0C, 0x10, 0x0C, 0x0C, 0x14, 0x0C, 0x0C, 0x14, 0x18, 0x10, 0x10, 0x10, 0x18, 0x14, 0x00, 0x10, 0x0C, 0x18, 0x10,
+    0x0C, 0x24, 0x24, 0x24, 0x24, 0x10, 0x00, 0x14, 0x10, 0x0C, 0x10, 0x10, 0x0C, 0x24, 0x0C, 0x28, 0x0C, 0x24, 0x28, 0x10, 0x10, 0x68, 0x0C,
+]
+
+COMANDOS = {0: "MakeInert", 3: "PosWarp", 4: "SetKey", 5: "NextKey", 6: "SetKeyLoop", 9: "DoAnim", 10: "DoParticle",
+            11: "DoSound", 14: "NowMoveForwards", 26: "NowTurnTowards", 29: "RotWarp", 34: "SetState", 35: "ToggleState",
+            44: "SetCollisions", 54: "SendUserMessage", 56: "ClearAnim", 61: "StopMoving", 68: "SetCounter",
+            69: "ModifyCounter", 74: "ForceAnimUpdate", 85: "DestroyMe", 86: "SetSound", 124: "RunScriptSlot"}
+CONDICOES = {0: "Next", 2: "Else", 3: "Random", 5: "TimeInUnit", 7: "AnimationFinished", 58: "GetAnimationTimeRemaining",
+             62: "SqrMoveSpeed", 174: "Always", 514: "PlayerIsCrouching", 515: "PlayerIsGrounded", 530: "CanFall",
+             557: "PlayerIsMoving", 561: "PlayerIsFalling", 565: "PlayerIsSpinning", 566: "PlayerIsSliding"}
+
+
+class ErroScript(ValueError):
+    pass
+
+
+class _Leitor:
+    def __init__(self, b: bytes, p: int = 0):
+        self.b, self.p = b, p
+
+    def ler(self, fmt: str):
+        try:
+            v = struct.unpack_from("<" + fmt, self.b, self.p)
+        except struct.error as e:
+            raise ErroScript(f"fim inesperado em {self.p:#x}") from e
+        self.p += struct.calcsize("<" + fmt)
+        return v if len(v) > 1 else v[0]
+
+
+def _comandos(r: _Leitor) -> list[dict]:
+    saida = []
+    while True:
+        v = r.ler("I")
+        cid = v & 0xFFFF
+        tam = TAMANHO_PS2[cid] if cid < len(TAMANHO_PS2) else 0  # tamanho 0 = sem argumentos (como no editor)
+        n = (tam - 0xC) // 4 if tam > 0xC else 0
+        args = list(r.ler(f"{n}I")) if n > 1 else ([r.ler("I")] if n == 1 else [])
+        saida.append({"id": cid, "nome": COMANDOS.get(cid, f"cmd_{cid}"), "args": args, "alto": v >> 16 & 0xFEFF})
+        if not v & 0x1000000:
+            return saida
+
+
+def _corpos(r: _Leitor) -> list[dict]:
+    saida = []
+    while True:
+        bits = r.ler("i")
+        c: dict = {"bits": bits}
+        if bits & 0x400:
+            c["estado_destino"] = r.ler("i")
+        if bits & 0x200:
+            u, intervalo, limiar, inv = r.ler("Ifff")
+            c["condicao"] = {"id": u & 0xFFFF, "nome": CONDICOES.get(u & 0xFFFF, f"cond_{u & 0xFFFF}"), "nao": bool(u >> 16 & 1),
+                             "parametro": u >> 17, "intervalo": intervalo, "limiar": limiar}
+        if bits & 0xFF:
+            c["comandos"] = _comandos(r)
+        saida.append(c)
+        if not bits & 0x800:
+            return saida
+
+
+def ler_script(x: bytes) -> dict:
+    r = _Leitor(x)
+    sid, mascara, flag = r.ler("HBB")
+    if flag:
+        n = r.ler("I")
+        pares = [r.ler("iI") for _ in range(n)]
+        s = {"id": sid, "tipo": "cabecalho", "prioridade": mascara, "principais": [p - 1 for p, _ in pares],
+             "atribuicao": [a for _, a in pares]}
+    else:
+        n = r.ler("i")
+        if not 0 <= n < 256:
+            raise ErroScript("nome invalido")
+        nome = r.ler(f"{n}s").decode("latin-1")
+        n_estados, inicial = r.ler("ii")
+        estados = []
+        if n_estados > 0:
+            while True:
+                bits, alvo = r.ler("Hh")
+                e = {"bits": bits, "script": alvo}
+                if bits & 0x4000:
+                    nb, nf, _ver, b1 = r.ler("BBHI")
+                    e["movimento"] = {"bits": b1, "floats": list(r.ler(f"{nf}f")) if nf > 1 else ([r.ler("f")] if nf else []),
+                                      "bytes": list(r.ler(f"{nb}B")) if nb > 1 else ([r.ler("B")] if nb else [])}
+                estados.append(e)
+                if not bits & 0x8000:
+                    break
+            for e in estados:
+                if e["bits"] & 0x1F:
+                    e["corpos"] = _corpos(r)
+        s = {"id": sid, "tipo": "principal", "mascara": mascara, "nome": nome, "n_estados": n_estados, "inicial": inicial,
+             "estados": estados}
+    s["sobra"] = len(x) - r.p
+    return s
+
+
+# ---------------------------------------------------------------------------------------------- saida por fase
+# DoAnim (comando 9), 6 argumentos: [0] bits (ex.: 0x3ff1 ocioso/andar/cair, 0x2ff1 aterrissar, 0xaff1 pular - significado
+# ainda nao decodificado), [1] f32 tempo de mistura (s), [2..4] ?, [5] ate 4 bytes = slots da lista de animacoes do objeto
+# (0xff = vazio; varios = o jogo escolhe um). Conferido: COM_CRASH_IDLE -> slot 8 -> anim 0 (ocioso visto no visualizador).
+
+def _secoes(b: bytes) -> dict[int, bytes]:
+    _, n, _ = struct.unpack_from("<III", b, 0)
+    return {struct.unpack_from("<I", b, 20 + i * 12)[0]: b[struct.unpack_from("<I", b, 12 + i * 12)[0]:][:struct.unpack_from("<I", b, 16 + i * 12)[0]]
+            for i in range(n)}
+
+
+def listas_objeto(x: bytes) -> tuple[str, list[int], list[int], list[int]] | None:
+    """Objeto (10/0): nome, OGIs, animacoes e scripts (cabecalhos) por slot (layout do GameObject.cs)."""
+    try:
+        n = struct.unpack_from("<I", x, 12)[0]
+        nome, p = x[16:16 + n].decode("latin-1"), 16 + n
+        p += 4 + 4 * struct.unpack_from("<I", x, p)[0]
+        listas = []
+        for _ in range(3):
+            k = struct.unpack_from("<I", x, p)[0]
+            listas.append(list(struct.unpack_from(f"<{k}H", x, p + 4)))
+            p += 4 + 2 * k
+        return nome, listas[0], listas[1], listas[2]
+    except struct.error:
+        return None
+
+
+def doanims(s: dict, anims: list[int]) -> list[dict]:
+    saida = []
+    for e in s.get("estados", []):
+        for c in e.get("corpos", []):
+            for cmd in c.get("comandos", []):
+                if cmd["id"] != 9 or len(cmd["args"]) < 6:
+                    continue
+                slots = [v for v in struct.pack("<I", cmd["args"][5]) if v != 0xFF]
+                saida.append({"slots": slots, "animacoes": [anims[k] for k in slots if k < len(anims) and anims[k] != 0xFFFF],
+                              "bits": f"{cmd['args'][0]:#x}", "mistura_s": round(struct.unpack("<f", struct.pack("<I", cmd["args"][1]))[0], 3)})
+    return saida
+
+
+def scripts_da_fase(fase: bytes, default: bytes | None = None) -> dict:
+    fontes = []
+    for b in (default, fase):  # a fase tem prioridade sobre o global
+        if b:
+            cod = _secoes(_secoes(b)[10])
+            fontes.append((_secoes(cod[0]), _secoes(cod[1])))
+    objetos = {}
+    for objs, scr in fontes:
+        for oid, x in objs.items():
+            lo = listas_objeto(x)
+            if not lo or not lo[3]:
+                continue
+            nome, _ogis, anims, scripts = lo
+            lista = []
+            for slot, h in enumerate(scripts):
+                if h == 0xFFFF or h not in scr:
+                    continue
+                cab = ler_script(scr[h])
+                for m in cab.get("principais", []) if cab["tipo"] == "cabecalho" else [h]:
+                    if m in scr:
+                        s = ler_script(scr[m])
+                        lista.append({"slot": slot, "script": m, "nome": s.get("nome"), "doanim": doanims(s, anims)})
+            objetos[str(oid)] = {"nome": nome.rsplit("|", 1)[-1], "scripts": lista}
+    return objetos
+
+
+def main(argv: list[str]) -> int:
+    import json
+    import sys
+    from pathlib import Path
+    if len(argv) != 3:
+        print("uso: python twinsanity_scripts.py <fase.rm2> <Default.rm2> <saida.json>", file=sys.stderr)
+        return 2
+    fase, default, saida = map(Path, argv)
+    objs = scripts_da_fase(fase.read_bytes(), default.read_bytes())
+    doc = {"schema_version": "1.0", "gerado_por": "cew", "fase": fase.name,
+           "conversor": "projeto:conversores/tt/twinsanity_scripts.py",
+           "convencao": "por objeto: scripts por slot (secao 10/1) e as animacoes (ids da secao 10/2, = anim_<id> no GLB) que cada DoAnim toca",
+           "objetos": objs}
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    saida.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"{len(objs)} objetos com scripts -> {saida}")
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    raise SystemExit(main(sys.argv[1:]))

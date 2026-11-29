@@ -1,6 +1,7 @@
 {
   "nome": "cena-principal",
   "assets": [
+    "assets/mapas/afttreas-cena-95371377.glb",
     "dados/cenas/core-afttreas-13e433ff.json"
   ]
 }

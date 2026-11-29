@@ -93,6 +93,25 @@ alfa vai de 0..0x80 para 0..255.
 - Fonte cruzada: Twinsanity Editor (Smartkin, MIT), Animation.cs e GraphicsInfo.cs. Nao decodificado: bloco facial
   (depois dos quadros em algumas animacoes) e as graficos/5 (blend skins).
 
+## Scripts de comportamento (codigo 10/1) — confirmada (2026-11-29)
+- Item: u16 id, u8 mascara (prioridade), u8 flag (0 = principal, != 0 = cabecalho).
+- Cabecalho (ids pares no Crash): u32 n, n x (i32 id do principal + 1, u32 atribuicao: objeto >> 16, tipo/localidade/estado/
+  preferencia em nibbles). Ex.: cabecalho 0 -> principal 1 (COM_CRASH_IDLE).
+- Principal: i32 n + nome, i32 n estados, i32 unidade inicial; estados em lista ligada (u16 bits: & 0x1f corpos,
+  0x4000 movimento, 0x8000 proximo; i16 script/slot; movimento = u8 nb, u8 nf, u16 versao, u32 bits, nf f32, nb u8);
+  depois os corpos de cada estado (i32 bits: & 0xff comandos, 0x200 condicao, 0x400 estado destino, 0x800 proximo;
+  condicao = u32 id/nao/parametro + 3 f32; comando = u32 (id & 0xffff, 0x1000000 = proximo) + argumentos).
+- Tamanho dos comandos: tabela do PS2 do Twinsanity Editor (ids 0-223 e 512-726; 224-511 sem argumentos).
+  **Conferido: 37.208/37.208 scripts de todos os .rm2 lidos ate o ultimo byte** (com 13 linhas de zeros, como o
+  agente leu de inicio, so 76% fechavam; a calibracao achou 9 linhas = o 2o bloco comeca no id 512).
+- `DoAnim` (comando 9, 6 argumentos): [0] bits (0x3ff1 em ociosos/andar/queda, 0x2ff1 em aterrissagens, 0xaff1 em pulos:
+  nao decodificado), [1] f32 tempo de mistura (s), [5] ate 4 bytes = slots da lista de animacoes do objeto (0xff = vazio).
+- Objeto (10/0): u32 bits, u8[8] contagens, nome, u32 lista (n + u32), depois listas u16: OGIs, animacoes, scripts
+  (cabecalhos), objetos, sons (layout do GameObject.cs). Os slots ligam script -> DoAnim -> slot -> id da animacao.
+- Crash (praia): IDLE -> anim 0 (+ variacoes 363, 317/326/348...), WALK -> 1, RUN -> 2, SPIN -> 168 (so a raiz: gira em Y
+  e achata a escala Y), STANDING/RUNNING/DOUBLE_JUMP -> 4/5/13, LONG/SHORT_FALL -> 7, SOFT_LAND -> 6, HARD_LAND -> 283.
+- Saida: `web/dados/scripts/<fase>.json` (conversores/tt/twinsanity_scripts.py).
+
 ## Posicionamento do cenario (.sm2 secao 0) — confirmada
 - Grupos: n caixas (vec4 min + raio, vec4 max + 0), n ids de modelo rigido consecutivos, n matrizes 4x4 float
   (linha a linha, translacao em [12..14], [15] = 1). O layout em memoria ja e o coluna-maior do glTF.
