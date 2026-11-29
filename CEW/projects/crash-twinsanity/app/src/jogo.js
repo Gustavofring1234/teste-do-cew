@@ -325,7 +325,10 @@ async function iniciar() {
   // - reacao, com o Crash a menos de raio_reacao_criatura_m: o script de reacao que a criatura tiver, pelo nome
   //   (SCARED, TAKEOFF, DEFEND, ANGRY_CHARGE, ATTACK, SHOOT..., FLUTTER, LOOKAROUND)
   // - golpe, com o Crash girando a menos de raio_golpe_giro_m: DAMAGED_SPIN / *_SPUN / *_HIT, uma vez, e volta
-  // so valem clipes que existam no GLB; raios provisorios (configuracoes.json, fonte manual)
+  // so valem clipes que existam no GLB. Raios do original: condicao 517 dos scripts (distancia^2 ao Crash, FUN_001284c0):
+  // entra na reacao no menor raio "perto" (!517) da criatura e volta ao ocio acima do menor raio "longe" maior que ele
+  // (ex.: caranguejo 5 m / 6 m, minhoca 3 m, macaco 4 m, gaivota 20 m); sem 517, raio_reacao_criatura_m (provisorio).
+  // Caranguejo (COM_GLOBAL_CRAB_ROAM estado 3): Random > 0,75 -> HIDE (25%), senao ATTACK.
   const REACOES = [/_SCARED$/, /_TAKEOFF$/, /_DEFEND$/, /_ANGRY_CHARGE$/, /_ATTACK(_MELEE|_PRIMARY)?$/, /_SHOOT/, /_FLUTTER$/, /_LOOKAROUND$/];
   const GOLPES = [/_DAMAGED_SPIN$/, /_SPUN$/, /_HIT$/, /_DAMAGED$/];
   const criaturas = [];
@@ -348,12 +351,20 @@ async function iniciar() {
     const porNome = (regras) => { for (const r of regras) { const c = clipeDe(todos.filter((x) => r.test(x.nome) && !/ATTACK_CRAB/.test(x.nome))); if (c) return c; } return null; };
     const reacao = porNome(REACOES);
     const golpe = porNome(GOLPES);
+    const esconder = porNome([/_HIDE$/]);
+    const dist = todos.flatMap((x) => x.distancia_crash || []);
+    const pertos = dist.filter((x) => x.perto && x.raio_m >= 1).map((x) => x.raio_m);
+    const raio = pertos.length ? Math.min(...pertos) : cfg.raio_reacao_criatura_m;
+    const longes = dist.filter((x) => !x.perto && x.raio_m > raio).map((x) => x.raio_m);
+    const raioSair = longes.length ? Math.min(...longes) : raio;
     const mixer = new THREE.AnimationMixer(m);
-    const acoes = { ocio: mixer.clipAction(ocio), reacao: reacao && mixer.clipAction(reacao), golpe: golpe && mixer.clipAction(golpe) };
+    const acoes = { ocio: mixer.clipAction(ocio), reacao: reacao && mixer.clipAction(reacao), golpe: golpe && mixer.clipAction(golpe),
+      esconder: esconder && esconder !== reacao && mixer.clipAction(esconder) };
     if (acoes.golpe) { acoes.golpe.setLoop(THREE.LoopOnce, 1); acoes.golpe.clampWhenFinished = true; }
     acoes.ocio.play();
     acoes.ocio.time = Math.random() * ocio.duration;   // fora de fase entre criaturas iguais
-    criaturas.push({ m, mixer, acoes, modo: 'ocio', nome, clipes: { ocio: ocio.name, reacao: reacao?.name ?? null, golpe: golpe?.name ?? null }, golpes: 0 });
+    criaturas.push({ m, mixer, acoes, modo: 'ocio', nome, raio, raioSair, raioDoScript: pertos.length > 0,
+      clipes: { ocio: ocio.name, reacao: reacao?.name ?? null, golpe: golpe?.name ?? null, esconder: acoes.esconder ? esconder.name : null }, golpes: 0 });
     criaturasAnimadas++;
   };
   const trocar = (c, modo) => {
@@ -370,11 +381,15 @@ async function iniciar() {
     const girando = j.giro > 0 || j.giros > girosVistos;
     girosVistos = j.giros;
     for (const c of criaturas) {
-      const d = Math.hypot(c.m.position.x - j.x, c.m.position.z - j.z);
-      const perto = d < cfg.raio_reacao_criatura_m && Math.abs(c.m.position.y - j.y) < 4;
+      // distancia 3D, como a condicao 517 do original
+      const d = Math.hypot(c.m.position.x - j.x, c.m.position.y - j.y, c.m.position.z - j.z);
+      const reagindoJa = c.modo === 'reacao' || c.modo === 'esconder';
+      const perto = d < (reagindoJa ? c.raioSair : c.raio);
       if (c.modo === 'golpe' && c.acoes.golpe.isRunning()) { /* termina o golpe */ }
       else if (girando && c.acoes.golpe && d < cfg.raio_golpe_giro_m && Math.abs(c.m.position.y - j.y) < 2) { trocar(c, 'golpe'); c.golpes++; golpesCriaturas++; }
-      else trocar(c, perto && c.acoes.reacao ? 'reacao' : 'ocio');
+      else if (perto && reagindoJa) { /* segue reagindo ate passar do raio de saida */ }
+      else if (perto && (c.acoes.reacao || c.acoes.esconder)) trocar(c, c.acoes.esconder && (!c.acoes.reacao || Math.random() > 0.75) ? 'esconder' : 'reacao');
+      else trocar(c, 'ocio');
       if (c.modo !== 'ocio') reagindo++;
       c.mixer.update(dt);
     }
@@ -633,7 +648,7 @@ async function iniciar() {
     caixasDoMaterial(id) { const out = []; cena.updateMatrixWorld(true); cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { const c = new THREE.Box3().setFromObject(o); out.push([o.name, ...c.min.toArray().map((v) => +v.toFixed(1)), ...c.max.toArray().map((v) => +v.toFixed(1))]); } }); return out; },
     ajustarMaterial(id, props) { let n = 0; cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { if (props.mapa === null) { o.material.map = null; delete props.mapa; } Object.assign(o.material, props); o.material.needsUpdate = true; n++; } }); return n; },
     amostrarPixel(x, y) { renderer.render(cena, camera); const g = renderer.getContext(); const px = new Uint8Array(4); g.readPixels(x, g.drawingBufferHeight - y, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return [...px]; },
-    criaturas: () => criaturas.map((c) => ({ nome: c.nome, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes })),
+    criaturas: () => criaturas.map((c) => ({ nome: c.nome, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes, raio: c.raio, raioSair: c.raioSair, raioDoScript: c.raioDoScript })),
   };
 
   let ultimo = performance.now();

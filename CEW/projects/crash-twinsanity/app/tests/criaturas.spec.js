@@ -11,7 +11,9 @@ test('criatura reage ao Crash e ao giro', async ({ page }) => {
   const alvo = lista.find((c) => c.clipes.reacao && c.clipes.golpe && /CRAB/.test(c.nome || '')) || lista.find((c) => c.clipes.reacao && c.clipes.golpe);
   expect(alvo, 'nenhuma criatura com reacao e golpe').toBeTruthy();
   await page.evaluate((c) => window.__CEW_TESTE.posicionar(c.x + 1.0, c.y + 1.5, c.z), alvo);
-  const perto = await page.waitForFunction((c) => window.__CEW_TESTE.criaturas().find((k) => k.x === c.x && k.z === c.z)?.modo === 'reacao', alvo, { timeout: 30_000 });
+  // reacao ou, no caranguejo, esconder (COM_GLOBAL_CRAB_ROAM: Random > 0,75 -> HIDE); raio do script (517: 5 m)
+  if (/CRAB/.test(alvo.nome || '')) expect(alvo.raioDoScript && alvo.raio).toBe(5);
+  const perto = await page.waitForFunction((c) => ['reacao', 'esconder'].includes(window.__CEW_TESTE.criaturas().find((k) => k.x === c.x && k.z === c.z)?.modo), alvo, { timeout: 30_000 });
   expect(perto).toBeTruthy();
   await page.locator('canvas').first().click({ position: { x: 5, y: 5 } });
   await page.keyboard.down('KeyX');

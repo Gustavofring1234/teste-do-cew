@@ -536,3 +536,18 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
 - Pendente: se FUN_0015dec8 (teste em FUN_00149270) tambem olha o botao solto (pulo de altura variavel); tipos de
   pulo 3/5/6/8/9 (provavel: pulo baixo, mola, deslizar...); significado dos outros floats (1 50, 2 5,2, 3 15, 4 50,
   9 10, 10-14, 27-33, 40-49) e dos inteiros 16.16 (6/7 = 4,0 lidos junto com o pulo). Proximo: IA dos inimigos.
+
+### Atualizacao 14 — condicoes dos scripts no executavel e raio de reacao do original (item 2: inimigos)
+- **Tabela de condicoes** do SLUS: 0x2ecc40 (646 construtores; cada um aloca 0x14 B e grava id em a1 e vtable em a0;
+  metodo 5 da vtable = avaliacao). Mapa id -> vtable de 282 condicoes. (0x2ec1e0 = construtores de comandos.)
+- Decodificadas: **517 = distancia^2 do objeto ao Crash** (FUN_001284c0; 1e30 em outro pedaco); 47 = inteiro 0 da
+  instancia == parametro (variante de comportamento escolhida na fase, FUN_00229918); 91 = variavel byte[p] do objeto
+  (0x229540); 92 = byte[p] == limiar (0x229568). As condicoes valem "resultado > limiar" (bit "nao" inverte).
+- Caranguejo (COM_GLOBAL_CRAB_ROAM): Crash a menos de 5 m -> Random 0,75 -> HIDE (25%) ou ATTACK (75%); HIDE volta
+  quando o Crash passa de 6 m; INIT ativa a 13,4/20 m.
+- `twinsanity_scripts.py`: scripts/sub-scripts ganham `distancia_crash` [{estado, raio_m, perto, estado_destino}]
+  (13 pedacos regenerados). Jogo: raio de reacao por criatura = menor raio "perto" dos scripts; volta ao ocio acima do
+  menor raio "longe" maior (histerese); distancia 3D como no original; caranguejo pode esconder. Raio fixo de
+  configuracoes.json so para quem nao tem 517. Playwright 6 aprovados (2 `fixme`).
+- Proximo: movimento das criaturas (estados com bloco "movimento": floats como 0,25/3,675 = velocidade/raio de passeio?),
+  dano no Crash (ATTACK), comandos 549/122/60/62 (pathfind/alvo).

@@ -167,6 +167,23 @@ def doanims(s: dict, anims: list[int]) -> list[dict]:
     return saida
 
 
+# Condicao 517 (vtable 0x2f0b50, avaliacao FUN_001284c0): distancia AO QUADRADO entre o objeto e o Crash (DAT_0030a5a8),
+# 1e30 se estiverem em pedacos diferentes. Como as demais, vale "resultado > limiar" (bit "nao" inverte): "!517 lim 25"
+# = Crash a menos de 5 m. Ex.: COM_GLOBAL_CRAB_ROAM estado 0 -> 8 -> Random 0,75 -> HIDE ou ATTACK.
+COND_DISTANCIA_CRASH = 517
+
+
+def distancias_crash(s: dict) -> list[dict]:
+    saida = []
+    for i, e in enumerate(s.get("estados", [])):
+        for c in e.get("corpos", []):
+            cd = c.get("condicao")
+            if cd and cd["id"] == COND_DISTANCIA_CRASH and cd["limiar"] > 0:
+                saida.append({"estado": i, "raio_m": round(cd["limiar"] ** 0.5, 3), "perto": cd["nao"],
+                              "estado_destino": c.get("estado_destino")})
+    return saida
+
+
 def subscripts(s: dict, scr: dict[int, bytes], anims: list[int], limite: int = 40) -> list[dict]:
     """Scripts que os estados chamam (campo script >= 0 do estado), em largura, sem repetir: nome e DoAnims de cada um.
     Ex.: COM_GLOBAL_CRAB_START -> estado 3 roda COM_GLOBAL_CRAB_IDLE (DoAnim slot 7 -> anim 32)."""
@@ -184,7 +201,10 @@ def subscripts(s: dict, scr: dict[int, bytes], anims: list[int], limite: int = 4
                 continue
             if sub["tipo"] != "principal":
                 continue
-            saida.append({"script": sid, "nome": sub["nome"], "doanim": doanims(sub, anims)})
+            item = {"script": sid, "nome": sub["nome"], "doanim": doanims(sub, anims)}
+            if distancias_crash(sub):
+                item["distancia_crash"] = distancias_crash(sub)
+            saida.append(item)
             fila.append(sub)
     return saida
 
@@ -210,8 +230,11 @@ def scripts_da_fase(fase: bytes, default: bytes | None = None) -> dict:
                 for m in cab.get("principais", []) if cab["tipo"] == "cabecalho" else [h]:
                     if m in scr:
                         s = ler_script(scr[m])
-                        lista.append({"slot": slot, "script": m, "nome": s.get("nome"), "doanim": doanims(s, anims),
-                                      "subscripts": subscripts(s, scr, anims)})
+                        item = {"slot": slot, "script": m, "nome": s.get("nome"), "doanim": doanims(s, anims),
+                                "subscripts": subscripts(s, scr, anims)}
+                        if distancias_crash(s):
+                            item["distancia_crash"] = distancias_crash(s)
+                        lista.append(item)
             objetos[str(oid)] = {"nome": nome.rsplit("|", 1)[-1], "scripts": lista}
     return objetos
 
