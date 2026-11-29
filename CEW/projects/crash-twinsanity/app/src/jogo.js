@@ -7,7 +7,8 @@ import { carregarManifesto, estado, pronto, Audio } from './manifesto.js';
 import { CORES } from './cena.js';
 import { criarInterface } from './interface.js';
 import { criarLacoFixo } from './nucleo/laco.js';
-import { criarJogador, passoJogador, resumoJogador, ferirJogador } from './nucleo/jogador.js';
+import { criarJogador, passoJogador, resumoJogador, ferirJogador, quicarJogador } from './nucleo/jogador.js';
+import { passoCaixas, tipoDaCaixa, TIPOS_CAIXA, GRAVIDADE_QUIQUE } from './nucleo/caixas.js';
 import { Entrada } from './adaptadores/entrada.js';
 import { criarColisao } from './adaptadores/colisao.js';
 
@@ -317,6 +318,7 @@ async function iniciar() {
   const spawnCrash = cenaDados.entidades.find((e) => e.tipo_original === 'CRASH') || cenaDados.entidades.find((e) => e.categoria === 'jogador');
   const checkpoints = [];   // posicoes ja no sistema da raiz
   const itens = [];
+  const caixas = [];   // regras em nucleo/caixas.js (scripts do original)
   const geoItem = new THREE.BoxGeometry(0.5, 0.5, 0.5);
   const geoMarca = new THREE.OctahedronGeometry(0.3);
   const resumoCenas = {};
@@ -462,7 +464,14 @@ async function iniciar() {
       }
       cena.add(m);
       instanciadas++;
-      if (ehItem) itens.push({ e, m, pego: false, gira: /WUMPA/i.test(e.tipo_original || ''), tipo: /WUMPA/i.test(e.tipo_original || '') ? 'fruta' : /IRON/i.test(e.tipo_original || '') ? 'fixa' : /CRATE/i.test(e.tipo_original || '') ? 'caixa' : 'outro', vida: /EXTRALIFE/i.test(e.tipo_original || '') });
+      const tipoCx = ehItem ? tipoDaCaixa(e.tipo_original || '') : null;
+      if (tipoCx) {
+        m.updateMatrixWorld(true);
+        const bx = new THREE.Box3().setFromObject(m);
+        caixas.push({ tipo: tipoCx, m, x: m.position.x, y: bx.min.y, z: m.position.z, altura: Math.max(0.3, Math.min(2, bx.max.y - bx.min.y)), quebrada: false, contagem: null });
+      } else if (ehItem && !/CHECKPOINT|LEVELCRATE/i.test(e.tipo_original || '')) {
+        itens.push({ e, m, pego: false, gira: /WUMPA/i.test(e.tipo_original || ''), tipo: /WUMPA/i.test(e.tipo_original || '') ? 'fruta' : 'outro' });
+      }
     }));
     resumoCenas[dados.id_cena] = { entidades: dados.entidades.length, instanciadas, placeholders: instanciadas - comModelo, com_modelo: comModelo,
       por_categoria: dados.estatisticas?.por_categoria || {} };
@@ -620,6 +629,12 @@ async function iniciar() {
   // vidas iniciais e +1 vida a cada frutas_por_vida frutas; caixa de vida = +1; cair do mapa = -1 (sem fim de jogo ainda)
   const placar = { frutas: 0, caixas: 0, caixasTotal: 0, vidas: cfg.vidas_iniciais ?? 4 };
   let quedasVistas = 0, danosVistos = 0;
+  let explosoesAtivas = [], explosoesTotal = 0;
+  const geoExplosao = new THREE.SphereGeometry(0.5, 16, 12);
+  const mostrarExplosao = (e) => {
+    const m = new THREE.Mesh(geoExplosao, new THREE.MeshBasicMaterial({ color: 0xffa020, transparent: true, opacity: 0.8, depthWrite: false }));
+    m.position.set(e.x, e.y + 0.5, e.z); cena.add(m); explosoesAtivas.push({ m, t: 0 });
+  };
   let pausado = false;
   const params = new URLSearchParams(location.search);
   const comecar = () => { ui.fechar(); pausado = false; ui.cartao(); ui.esconderAviso(); };
@@ -649,19 +664,31 @@ async function iniciar() {
       const { x: cx, y: cy, z: cz } = c;
       if (Math.hypot(j.x - cx, j.z - cz) < 1.2 && Math.abs(j.y - cy) < 2) j.checkpoint = { x: cx, y: cy + 0.5, z: cz, guinada: j.guinada };
     }
+    const somarFrutas = (n) => {
+      for (let k = 0; k < n; k++) { placar.frutas++; if (placar.frutas % (cfg.frutas_por_vida ?? 100) === 0) placar.vidas++; }
+    };
     for (const it of itens) {
-      if (it.pego || it.tipo === 'fixa') continue;   // caixa de ferro nao quebra
+      if (it.pego) continue;
       const p = it.m.position;
-      const alcance = j.giro > 0 ? 1.3 : 0.8;   // girando, alcanca as caixas um pouco mais longe
-      if (Math.hypot(j.x - p.x, j.z - p.z) < alcance && Math.abs(j.y + 0.5 - p.y) < 1.2) {
+      if (Math.hypot(j.x - p.x, j.z - p.z) < 0.8 && Math.abs(j.y + 0.5 - p.y) < 1.2) {
         it.pego = true; it.m.visible = false; pontos++;
-        if (it.tipo === 'fruta') {
-          placar.frutas++;
-          if (placar.frutas % (cfg.frutas_por_vida ?? 100) === 0) placar.vidas++;
-        } else if (it.tipo === 'caixa') placar.caixas++;
-        if (it.vida) placar.vidas++;
+        if (it.tipo === 'fruta') somarFrutas(1);
       }
     }
+    // caixas (nucleo/caixas.js): giro/pulo em cima/toque pelas regras dos scripts; quique (cmd 523), frutas (cmd 512),
+    // vida/Aku Aku (cmd 8), contagem do TNT e explosoes (ferem o Crash e quebram vizinhas)
+    const ev = passoCaixas(caixas, j, dt);
+    for (const c of ev.quebrou) { c.m.visible = false; if (TIPOS_CAIXA[c.tipo].conta) placar.caixas++; pontos++; }
+    somarFrutas(ev.frutas);
+    placar.vidas += ev.vidas;
+    if (ev.aku) j.aku = Math.min(3, (j.aku || 0) + ev.aku);
+    if (ev.quique) quicarJogador(j, ev.quique, GRAVIDADE_QUIQUE);
+    for (const e of ev.explosoes) mostrarExplosao(e);
+    if (ev.ferir) ferirJogador(j);
+    explosoesAtivas = explosoesAtivas.filter((x) => { x.t += dt; x.m.scale.setScalar(0.5 + x.t * 8); x.m.material.opacity = Math.max(0, 0.8 - x.t * 2); if (x.t > 0.4) { cena.remove(x.m); return false; } return true; });
+    // TNT em contagem pisca (3, 2, 1)
+    for (const c of caixas) if (c.contagem != null && !c.quebrada) c.m.visible = Math.floor(c.contagem * (c.contagem < 1 ? 8 : 4)) % 2 === 0;
+    explosoesTotal += ev.explosoes.length;
   });
 
   window.__CEW_TESTE = {
@@ -678,6 +705,7 @@ async function iniciar() {
     caixasDoMaterial(id) { const out = []; cena.updateMatrixWorld(true); cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { const c = new THREE.Box3().setFromObject(o); out.push([o.name, ...c.min.toArray().map((v) => +v.toFixed(1)), ...c.max.toArray().map((v) => +v.toFixed(1))]); } }); return out; },
     ajustarMaterial(id, props) { let n = 0; cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { if (props.mapa === null) { o.material.map = null; delete props.mapa; } Object.assign(o.material, props); o.material.needsUpdate = true; n++; } }); return n; },
     amostrarPixel(x, y) { renderer.render(cena, camera); const g = renderer.getContext(); const px = new Uint8Array(4); g.readPixels(x, g.drawingBufferHeight - y, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return [...px]; },
+    caixas: () => caixas.map((c) => ({ tipo: c.tipo, x: c.x, y: c.y, z: c.z, altura: c.altura, quebrada: c.quebrada, contagem: c.contagem })),
     criaturas: () => criaturas.map((c) => ({ nome: c.nome, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes, raio: c.raio, raioSair: c.raioSair, raioDoScript: c.raioDoScript, velPersegue: c.velPersegue, scriptReacao: c.scriptReacao })),
   };
 
@@ -705,7 +733,7 @@ async function iniciar() {
     $('pontos').textContent = String(pontos);
     $('estadoJogador').textContent = pausado ? 'pausado' : j.estado;
     const tela = ui.tela === 'telaTitulo' ? 'titulo' : ui.tela ? 'pausa' : 'jogo';
-    estado({ tela, jogador: resumoJogador(j), pontuacao: pontos, hud: { ...placar } });
+    estado({ tela, jogador: resumoJogador(j), pontuacao: pontos, hud: { ...placar, aku: j.aku || 0, explosoes: explosoesTotal } });
     requestAnimationFrame(quadro);
   };
 
@@ -713,7 +741,7 @@ async function iniciar() {
   for (let i = 0; i < 30; i++) passoJogador(j, {}, 1 / cfg.laco_hz, mundo);
   posicionarCamera(false);
   renderer.render(cena, camera);
-  placar.caixasTotal = itens.filter((i) => i.tipo === 'caixa').length;
+  placar.caixasTotal = caixas.filter((c) => TIPOS_CAIXA[c.tipo].conta).length;
   ui.hud(placar);
   estado({ tela: ui.tela === 'telaTitulo' ? 'titulo' : 'jogo', jogador: resumoJogador(j), pontuacao: 0, itens_total: itens.length, hud: { ...placar } });
   requestAnimationFrame(quadro);

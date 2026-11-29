@@ -565,3 +565,19 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
 - Teste `criaturas.spec.js` reescrito (segue a criatura pelo indice): raio 5 m e velocidade 2,8 do caranguejo, reacao,
   dano (se atacou), golpe com o giro. 3/3 repeticoes; suite 6 aprovados (2 `fixme`).
 - Proximo: tipos de caixa e regras (item 3), depois som (item 4).
+
+### Atualizacao 16 — tipos de caixa e regras (item 3)
+- Slots de script das caixas = tipo de toque (pelo padrao entre tipos): 6 giro, 5 pular em cima, 4 bater por baixo,
+  2 golpe forte (bundada?). Comandos lidos: **523 = quique** (gravidade 50 + altura, floats com tag 4 nos bits baixos):
+  basica 2,5 m, molas 5 m (ferro: 6 m com a condicao 46 p=74), TNT 1,6 m; **512 = cria objetos** (FUN_0010d3e8):
+  objeto 1 = REDWUMPA x sorteio entre os nibbles de um byte - basica 0x51 = 1..5, surpresa 0xa5 = 5..10; **8 = dar item**
+  (vida, Aku Aku); TNT: COM_TNT_CRATE_COUNTDOWN = 1+0,5+0,5+4x0,25 = 3,0 s (anims 8/9/10 = 3,2,1); nitro: todo toque explode.
+- `src/nucleo/caixas.js` (novo, testado em Node): basica/surpresa/vida/Aku (giro ou pulo quebram; pulo quica), mola de
+  madeira (quica, giro quebra), mola de ferro (quica), ferro e reforcada (nao quebram), TNT (pulo = contagem 3 s; giro
+  explode), nitro (encostar explode). Explosao fere o Crash e quebra/explode as vizinhas (cadeia).
+- Nucleo do jogador: `quicarJogador` (gravidade propria do quique) e Aku Aku (cada mascara absorve um dano, ate 3;
+  1,5 s sem dano depois de ferido). Encostar numa caixa nao a quebra mais (como no original).
+- HUD: total so de caixas que contam; `__CEW_ESTADO.hud.aku/explosoes`, `jogador.quiques`; `__CEW_TESTE.caixas()`.
+- Testes: nucleo 14/14; `tests/caixas.spec.js` (pulo em cima quica e quebra, giro quebra, nitro explode); suite 7 aprovados (2 `fixme`).
+- PROVISORIO: raio da explosao 2,5 m, alcance do giro 1,3 m, caixas multiplas (MULTIPLEHIT = basica), interruptores,
+  detonador, caixas sem colisao solida (andar atravessa), maximo de 3 mascaras. Proximo: som (item 4).

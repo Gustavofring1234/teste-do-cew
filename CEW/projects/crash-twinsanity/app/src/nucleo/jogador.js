@@ -46,6 +46,7 @@ export function passoJogador(j, entrada, dt, mundo) {
   // giro (acao principal): dura duracao_giro_s; pode comecar no chao ou no ar
   if (entrada.girar && j.giro <= 0) { j.giro = c.duracao_giro_s; j.giros++; }
   if (j.giro > 0) j.giro = Math.max(0, j.giro - dt);
+  if (j.invulneravel > 0) j.invulneravel = Math.max(0, j.invulneravel - dt);
 
   // pulo (FUN_001489d0, parametros da instancia act_CRASH): do chao = tipo 2 (13 m/s, g 37,6 ate o topo e 57,9
   // depois); apertar de novo no ar = pulo duplo, tipo 4 (16 m/s, g 64 / 73), uma vez por salto
@@ -74,7 +75,8 @@ export function passoJogador(j, entrada, dt, mundo) {
   // fora do pulo (caiu de uma borda), a do componente de fisica (-35, FUN_00151758). Limitada a queda maxima.
   if (!j.noChao) {
     let g = c.gravidade_m_s2;
-    if (j.tipoPulo === 'simples' && c.gravidade_pulo_subida_m_s2) g = j.vy > 0 ? c.gravidade_pulo_subida_m_s2 : c.gravidade_pulo_descida_m_s2;
+    if (j.tipoPulo === 'quique' && j.gQuique) g = j.gQuique;
+    else if (j.tipoPulo === 'simples' && c.gravidade_pulo_subida_m_s2) g = j.vy > 0 ? c.gravidade_pulo_subida_m_s2 : c.gravidade_pulo_descida_m_s2;
     else if (j.tipoPulo === 'duplo' && c.gravidade_pulo_duplo_subida_m_s2) g = j.vy > 0 ? c.gravidade_pulo_duplo_subida_m_s2 : c.gravidade_pulo_duplo_descida_m_s2;
     j.vy = Math.max(j.vy + g * dt, -c.velocidade_queda_max_m_s);
   }
@@ -120,18 +122,32 @@ export function passoJogador(j, entrada, dt, mundo) {
   return j;
 }
 
+// Quique em caixa (cmd 523 do original: gravidade propria e altura): sobe ate a altura com essa gravidade.
+export function quicarJogador(j, altura, gravidade) {
+  j.vy = Math.sqrt(2 * gravidade * altura);
+  j.gQuique = -gravidade;
+  j.tipoPulo = 'quique';
+  j.noChao = false;
+  j.quiques = (j.quiques || 0) + 1;
+  return j;
+}
+
 // Dano (encostou numa criatura que ataca sem estar girando): perde a vida e volta ao checkpoint, como a queda.
 // PROVISORIO: o efeito do ataque no original (Aku Aku, invencibilidade, animacao de morte) ainda nao foi lido.
+// Mascara Aku Aku (caixa AKUAKU, cmd 8): cada uma absorve um dano e da 1,5 s sem dano (PROVISORIO).
 export function ferirJogador(j) {
+  if ((j.invulneravel || 0) > 0) return false;
+  if ((j.aku || 0) > 0) { j.aku--; j.invulneravel = 1.5; return false; }
   Object.assign(j, { x: j.checkpoint.x, y: j.checkpoint.y, z: j.checkpoint.z, guinada: j.checkpoint.guinada,
     vx: 0, vy: 0, vz: 0, noChao: false, giro: 0, tipoPulo: null });
   j.danos = (j.danos || 0) + 1;
-  return j;
+  j.invulneravel = 1.5;
+  return true;
 }
 
 // Resumo para window.__CEW_ESTADO (o que os testes de marco observam).
 export function resumoJogador(j) {
   const r = (v) => Math.round(v * 1000) / 1000;
   return { x: r(j.x), y: r(j.y), z: r(j.z), vy: r(j.vy), guinada: r(j.guinada), noChao: j.noChao, estado: j.estado,
-    pulos: j.pulos, pulosDuplos: j.pulosDuplos || 0, danos: j.danos || 0, tipoPulo: j.tipoPulo || null, giros: j.giros, quedas: j.quedas };
+    pulos: j.pulos, pulosDuplos: j.pulosDuplos || 0, danos: j.danos || 0, aku: j.aku || 0, quiques: j.quiques || 0, tipoPulo: j.tipoPulo || null, giros: j.giros, quedas: j.quedas };
 }

@@ -2,7 +2,8 @@
 // Usa as constantes publicadas em web/dados/configuracoes.json e um mundo simples (chao plano + uma parede).
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { criarJogador, passoJogador, aplicarZonaMorta } from '../src/nucleo/jogador.js';
+import { criarJogador, passoJogador, aplicarZonaMorta, quicarJogador, ferirJogador } from '../src/nucleo/jogador.js';
+import { passoCaixas, tipoDaCaixa, GRAVIDADE_QUIQUE } from '../src/nucleo/caixas.js';
 import { criarColisao } from '../src/adaptadores/colisao.js';
 
 const cfg = JSON.parse(fs.readFileSync(new URL('../../web/dados/configuracoes.json', import.meta.url))).valores;
@@ -94,6 +95,56 @@ caso('colisao em grade: chao de triangulos, degrau e parede vertical', () => {
   const j = criarJogador({ x: 0, y: 0.5, z: 0 }, cfg);
   for (let t2 = 0; t2 < 3; t2 += dt) passoJogador(j, { x: 1 }, dt, col);
   assert.ok(j.x < 6 && j.x > 4, `parou antes da parede x=${j.x}`);
+});
+
+const caixa = (tipo, x = 0, z = 0) => ({ tipo, x, y: 0, z, altura: 1, quebrada: false, contagem: null });
+const r0 = () => 0;   // sorteio no minimo
+
+caso('caixas: tipos pelos nomes do original', () => {
+  assert.equal(tipoDaCaixa('BASICCRATE'), 'basica'); assert.equal(tipoDaCaixa('NITROCRATE'), 'nitro');
+  assert.equal(tipoDaCaixa('act_TNTCRATE3'), 'tnt'); assert.equal(tipoDaCaixa('IRONSPRINGCRATE'), 'mola_ferro');
+  assert.equal(tipoDaCaixa('act_AKUAKUCRATE'), 'aku'); assert.equal(tipoDaCaixa('REDWUMPA'), null);
+});
+
+caso('caixa basica: giro quebra e da 1..5 frutas; pular em cima quica 2,5 m e quebra', () => {
+  const j = criarJogador({ x: 0.5, y: 0, z: 0 }, cfg); j.noChao = true; j.giro = 0.3;
+  const cs = [caixa('basica')];
+  const ev = passoCaixas(cs, j, dt, r0);
+  assert.equal(ev.quebrou.length, 1); assert.equal(ev.frutas, 1);
+  const j2 = criarJogador({ x: 0, y: 1.1, z: 0 }, cfg); j2.vy = -3; j2.noChao = false;
+  const ev2 = passoCaixas([caixa('basica')], j2, dt, () => 0.999);
+  assert.equal(ev2.quique, 2.5); assert.equal(ev2.frutas, 5);
+  quicarJogador(j2, ev2.quique, GRAVIDADE_QUIQUE);
+  let topo = j2.y; for (let t = 0; t < 1; t += dt) { passoJogador(j2, {}, dt, mundo); topo = Math.max(topo, j2.y); }
+  assert.ok(Math.abs(topo - (1 + 2.5)) < 0.2, `topo=${topo}`);
+});
+
+caso('ferro nao quebra; mola de ferro quica 5 m', () => {
+  const j = criarJogador({ x: 0.5, y: 0, z: 0 }, cfg); j.giro = 0.3;
+  assert.equal(passoCaixas([caixa('ferro')], j, dt).quebrou.length, 0);
+  const j2 = criarJogador({ x: 0, y: 1.0, z: 0 }, cfg); j2.vy = -2;
+  const ev = passoCaixas([caixa('mola_ferro')], j2, dt);
+  assert.equal(ev.quique, 5); assert.equal(ev.quebrou.length, 0);
+});
+
+caso('TNT: pular em cima inicia contagem de 3 s e explode, ferindo quem esta perto e quebrando vizinhas', () => {
+  const j = criarJogador({ x: 0, y: 1.0, z: 0 }, cfg); j.vy = -2;
+  const cs = [caixa('tnt'), caixa('basica', 1.5, 0)];
+  const ev = passoCaixas(cs, j, dt);
+  assert.equal(ev.quique, 1.6); assert.ok(Math.abs(cs[0].contagem - 3) < 1e-9);
+  j.y = 0; j.vy = 0; j.noChao = true;
+  let explodiu = null;
+  for (let t = 0; t < 3.1 && !explodiu; t += dt) { const e = passoCaixas(cs, j, dt); if (e.explosoes.length) explodiu = e; }
+  assert.ok(explodiu, 'nao explodiu'); assert.equal(explodiu.ferir, true); assert.equal(cs[1].quebrada, true);
+});
+
+caso('nitro explode ao encostar; Aku Aku absorve o dano', () => {
+  const j = criarJogador({ x: 0.5, y: 0, z: 0 }, cfg); j.noChao = true; j.aku = 1;
+  const ev = passoCaixas([caixa('nitro')], j, dt);
+  assert.equal(ev.ferir, true);
+  assert.equal(ferirJogador(j), false); assert.equal(j.aku, 0);   // mascara absorve
+  j.invulneravel = 0;
+  assert.equal(ferirJogador(j), true); assert.equal(j.danos, 1);
 });
 
 console.log(`\n${ok} casos aprovados`);
