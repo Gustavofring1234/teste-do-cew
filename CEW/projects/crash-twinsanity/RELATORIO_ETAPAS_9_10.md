@@ -474,3 +474,15 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
 - Testes: `cew_helpers.abrir` escolhe "Jogar" no titulo; nucleo 9/9; Playwright 6 aprovados (2 `fixme`).
 - Nao usados: Frontend.bin (menus do original, nao decodificado), fontes Crash.psf/Arial.psf (nao decodificadas),
   logo Titles/American/Crash.psm (sai cortado do conversor PSM), Loading1.psm (bloco preto: falha do conversor PSM).
+
+### Atualizacao 10 — materiais/shaders do PS2 (item 2 do plano)
+- `conversores/tt/twinsanity_materiais.py` (novo): 19.258/19.258 materiais lidos; tabela por pedaco em
+  `web/dados/materiais/*.json` (id do material = nome do material nos GLB: nao precisou reconverter modelos).
+- Jogo (`semLuz`): mistura do preset (normal -> transparente; aditiva -> AdditiveBlending sem escrita de Z), teste de alfa
+  com a referencia do PS2 (1.553 malhas recortadas: folhagens/rochas), escrita de Z, neblina por material, intensidade e
+  tom de cor do material, rolagem de UV (315 malhas: ceu, mar, cachoeiras, causticas). 5.168/5.168 malhas com dados.
+- Corrigido: vetores com NaN no Default.rm2 geravam JSON invalido (a tabela global se perdia em silencio).
+- Para conferir: espuma aditiva do mar (lambert168) satura para branco em angulo rasante - a placa do mar tem 2 camadas
+  identicas e o three.js mistura em espaco linear (o GS mistura em gama); preset 2 e "blink" nao decodificados;
+  comparar com capturas do jogo (SSIM, skill 06) quando houver referencias.
+- Depuracao: `__CEW_TESTE.oQueHa(nx, ny)`, `esconderMaterial(id)`, `ajustarMaterial(id, props)`, `amostrarPixel(x, y)`.

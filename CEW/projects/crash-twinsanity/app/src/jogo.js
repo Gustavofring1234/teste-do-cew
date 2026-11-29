@@ -24,14 +24,63 @@ async function json(url) {
 }
 
 // O PS2 desenhava com a luz "assada" nas cores dos vertices: material sem iluminacao (igual ao visualizador).
+// Materiais do jogo (dados/materiais/<pedaco>.json, conversores/tt/twinsanity_materiais.py): id do material (= nome
+// do material no GLB) -> estado de desenho do GS. O PS2 desenhava sem luz dinamica (textura x cor do vertice);
+// a mistura vem do preset do jogo (0 normal, 1 aditiva), o recorte do teste de alfa (GEQUAL/GREATER, ref 0x80 = 1,0),
+// a escrita de Z e a neblina do proprio material. Sem entrada na tabela: comportamento anterior (recorte 0,5 se o GLB pedir).
+const MATERIAIS = new Map();
+const LIMIAR = { 5: (r) => Math.max(0, r / 128 - 1 / 256), 6: (r) => r / 128 };   // GEQUAL, GREATER
+export const resumoMateriais = { aplicados: 0, aditivos: 0, transparentes: 0, recortados: 0, sem_dados: 0, rolando: 0, tingidos: 0 };
+// rolagem de UV (vetor 2 do material = (0, 0, u, v) por segundo): uma copia da textura por material, deslocada a cada quadro
+const ROLAGENS = new Map();   // id do material -> { tex, u, v }
+export function rolarTexturas(dt) {
+  for (const r of ROLAGENS.values()) { r.tex.offset.x = (r.tex.offset.x + r.u * dt) % 1; r.tex.offset.y = (r.tex.offset.y + r.v * dt) % 1; }
+}
 function semLuz(raiz) {
   raiz.traverse((o) => {
     if (!o.isMesh) return;
     const velho = o.material;
-    o.material = new THREE.MeshBasicMaterial({
+    const ps2 = MATERIAIS.get(velho.name);
+    const m = new THREE.MeshBasicMaterial({
       map: velho.map || null, vertexColors: !!o.geometry.attributes.color, side: THREE.DoubleSide,
       alphaTest: velho.alphaTest || (velho.transparent ? 0.5 : 0),
     });
+    m.name = velho.name;
+    if (ps2) {
+      resumoMateriais.aplicados++;
+      const corte = ps2.teste_alfa && LIMIAR[ps2.metodo_teste_alfa] ? Math.min(1, LIMIAR[ps2.metodo_teste_alfa](ps2.ref_alfa)) : 0;
+      m.alphaTest = corte;
+      if (corte) resumoMateriais.recortados++;
+      if (ps2.mistura === 'aditiva') {
+        Object.assign(m, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+        resumoMateriais.aditivos++;
+      } else if (ps2.mistura !== 'nenhuma') {
+        Object.assign(m, { transparent: true, depthWrite: ps2.escreve_z });
+        if (!corte) m.alphaTest = 1 / 256;   // descarta o totalmente transparente (evita ordenar pixels vazios)
+        resumoMateriais.transparentes++;
+      } else {
+        m.depthWrite = ps2.escreve_z;
+      }
+      m.fog = ps2.neblina;
+      // intensidade do material (A/128) nas misturas e tom de cor quando o material traz um (ex.: contorno ciano)
+      if (m.transparent && ps2.intensidade > 0 && ps2.intensidade < 1) m.opacity = ps2.intensidade;
+      if (ps2.cor_material?.some((c) => c > 0)) { m.color.setRGB(...ps2.cor_material.map((c) => c ?? 0)); resumoMateriais.tingidos++; }
+      if (m.map && ps2.rolagem_uv?.every(Number.isFinite)) {
+        let r = ROLAGENS.get(velho.name);
+        if (!r) {
+          const tex = m.map.clone();
+          tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+          tex.needsUpdate = true;
+          r = { tex, u: ps2.rolagem_uv[0], v: ps2.rolagem_uv[1] };
+          ROLAGENS.set(velho.name, r);
+        }
+        m.map = r.tex;
+        resumoMateriais.rolando++;
+      }
+      if (m.map && ps2.filtro_linear === false) { m.map.magFilter = THREE.NearestFilter; m.map.needsUpdate = true; }
+    } else { resumoMateriais.sem_dados++; (resumoMateriais.ids_sem_dados ||= []).length < 20 && !resumoMateriais.ids_sem_dados.includes(velho.name) && resumoMateriais.ids_sem_dados.push(velho.name); }
+    o.material = m;
+    if (m.transparent) o.renderOrder = ps2?.mistura === 'aditiva' ? 2 : 1;
     velho.dispose();
   });
 }
@@ -73,6 +122,11 @@ async function iniciar() {
   const montagem = ligacoes.montagens[CHUNK_RAIZ];
   const filtro = new URLSearchParams(location.search).get('pecas')?.split(',');
   const pecas = montagem.pecas.filter((p) => !filtro || filtro.includes(p.chunk.split('\\').pop()));
+  // tabela de materiais: global (Default.rm2) + cada pedaco (.sm2 + .rm2)
+  for (const nome of ['default', ...pecas.map((p) => p.chunk.split('\\').pop())]) {
+    const d = await json(`./dados/materiais/${nome}.json`).catch(() => null);
+    for (const [id, v] of Object.entries(d?.materiais || {})) MATERIAIS.set(id, v);
+  }
   const loaderFase = new GLTFLoader();
   const fase = new THREE.Group();
   const malhas = [];
@@ -317,7 +371,7 @@ async function iniciar() {
     resumoCenas[dados.id_cena] = { entidades: dados.entidades.length, instanciadas, placeholders: instanciadas - comModelo, com_modelo: comModelo,
       por_categoria: dados.estatisticas?.por_categoria || {} };
   }));
-  estado({ cenas: resumoCenas, criaturas_animadas: criaturasAnimadas });
+  estado({ cenas: resumoCenas, criaturas_animadas: criaturasAnimadas, materiais: { ...resumoMateriais, tabela: MATERIAIS.size } });
   const instanciadas = Object.values(resumoCenas).reduce((t, c) => t + c.instanciadas, 0);
 
   // ------------------------------------------------------------ jogador
@@ -478,6 +532,15 @@ async function iniciar() {
     posicionar(x, y, z) { Object.assign(j, { x, y, z, vx: 0, vy: 0, vz: 0, noChao: false }); },
     chao: (x, yTopo, z) => mundo.chao(x, yTopo, z),
     parede: (x, y, z, dx, dz, dist) => mundo.parede(x, y, z, dx, dz, dist),
+    // depuracao: o que esta sob um ponto da tela (coordenadas normalizadas -1..1)
+    oQueHa(nx, ny) {
+      const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(nx, ny), camera);
+      return r.intersectObjects(cena.children, true).slice(0, 4).map((h) => ({ dist: +h.distance.toFixed(1), malha: h.object.name, material: h.object.material?.name, ps2: MATERIAIS.get(h.object.material?.name) || null }));
+    },
+    esconderMaterial(id, esconder = true) { let n = 0; cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { o.visible = !esconder; n++; } }); return n; },
+    caixasDoMaterial(id) { const out = []; cena.updateMatrixWorld(true); cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { const c = new THREE.Box3().setFromObject(o); out.push([o.name, ...c.min.toArray().map((v) => +v.toFixed(1)), ...c.max.toArray().map((v) => +v.toFixed(1))]); } }); return out; },
+    ajustarMaterial(id, props) { let n = 0; cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { if (props.mapa === null) { o.material.map = null; delete props.mapa; } Object.assign(o.material, props); o.material.needsUpdate = true; n++; } }); return n; },
+    amostrarPixel(x, y) { renderer.render(cena, camera); const g = renderer.getContext(); const px = new Uint8Array(4); g.readPixels(x, g.drawingBufferHeight - y, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return [...px]; },
     criaturas: () => criaturas.map((c) => ({ nome: c.nome, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes })),
   };
 
@@ -487,6 +550,7 @@ async function iniciar() {
     if (!pausado) {
       const dtQuadro = Math.min(0.1, (agora - ultimo) / 1000);
       animar(dtQuadro);
+      rolarTexturas(dtQuadro);
       atualizarCriaturas(dtQuadro);
     }
     ultimo = agora;

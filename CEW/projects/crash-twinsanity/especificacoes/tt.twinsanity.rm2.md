@@ -112,6 +112,20 @@ alfa vai de 0..0x80 para 0..255.
   e achata a escala Y), STANDING/RUNNING/DOUBLE_JUMP -> 4/5/13, LONG/SHORT_FALL -> 7, SOFT_LAND -> 6, HARD_LAND -> 283.
 - Saida: `web/dados/scripts/<fase>.json` (conversores/tt/twinsanity_scripts.py).
 
+## Materiais (graficos/1) — confirmada (2026-11-29)
+- u64 cabecalho, i32 ?, i32 n + nome (com NUL), i32 n shaders; shader: u32 tipo; parametros (23: u32+2 f32; 26: u32+4 f32;
+  16/17: f32); 30 bytes de campos; u16 lodK, u16 lodL; 3 vec4; u32 id da textura; u32 tipo repetido
+  (layout do TwinsShader.cs do Twinsanity Editor). **Conferido: 19.258/19.258 materiais lidos ate o ultimo byte.**
+- Mistura: byte 0 liga; byte 1 = preset (0 normal: ceus, mar, arvores distantes; 1 aditiva: holofotes, volumetricos, sol,
+  efeito do giro; 2 = ?, buraco de dobra/gosma). Os bytes "A-D" do editor trazem 3 (reservado no GS): nao usados.
+- Teste de alfa: bytes 2-5 (liga, metodo GS: 5 GEQUAL..., ref com 0x80 = 1,0, acao na falha); folhagens: GEQUAL ref 50.
+- Byte 27 = nao escreve Z; byte 13 = neblina (nenhum material da praia liga).
+- Vetor 1 = cor do material (RGB) e intensidade A (0x80 = 1,0): CRATE_Outline ciano, ceus A 114-120.
+- Vetor 2 = animacao de textura: (0, 0, u, v) = rolagem de UV por segundo (nuvens 0,04; cachoeira 0,2 e 1,0; mar 0,05/0,08;
+  causticas 0,5/0,7); x != 0 nos materiais "blink" (piscar) = outro efeito, nao decodificado.
+- Cenario (.sm2) nao tem cor de vertice (so posicao, UV e normal); NaN aparece em vetores do Default.rm2.
+- Saida: `web/dados/materiais/<pedaco>.json` (conversores/tt/twinsanity_materiais.py), id = nome do material nos GLB.
+
 ## Posicionamento do cenario (.sm2 secao 0) — confirmada
 - Grupos: n caixas (vec4 min + raio, vec4 max + 0), n ids de modelo rigido consecutivos, n matrizes 4x4 float
   (linha a linha, translacao em [12..14], [15] = 1). O layout em memoria ja e o coluna-maior do glTF.
