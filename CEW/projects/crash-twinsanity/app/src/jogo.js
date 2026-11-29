@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as clonarComEsqueleto } from 'three/addons/utils/SkeletonUtils.js';
 import { carregarManifesto, estado, pronto, Audio } from './manifesto.js';
 import { CORES } from './cena.js';
+import { criarInterface } from './interface.js';
 import { criarLacoFixo } from './nucleo/laco.js';
 import { criarJogador, passoJogador, resumoJogador } from './nucleo/jogador.js';
 import { Entrada } from './adaptadores/entrada.js';
@@ -40,6 +41,7 @@ async function iniciar() {
   const manifesto = await carregarManifesto();
   const cfg = (await json('./dados/configuracoes.json')).valores;
   const controles = await json('./dados/controles.json');
+  const ui = criarInterface({ manifesto, controles });
   const aCena = manifesto.bruto.assets.find((a) => a.tipo === 'mapa' && a.caminho_web.startsWith('dados/cenas/') && a.caminho_web.includes(ID_CENA));
   if (!aCena) throw new Error(`cena ${ID_CENA} nao esta no manifesto`);
   const cenaDados = await json(manifesto.url(aCena));
@@ -310,7 +312,7 @@ async function iniciar() {
       }
       cena.add(m);
       instanciadas++;
-      if (ehItem) itens.push({ e, m, pego: false, gira: /WUMPA/i.test(e.tipo_original || '') });
+      if (ehItem) itens.push({ e, m, pego: false, gira: /WUMPA/i.test(e.tipo_original || ''), tipo: /WUMPA/i.test(e.tipo_original || '') ? 'fruta' : /IRON/i.test(e.tipo_original || '') ? 'fixa' : /CRATE/i.test(e.tipo_original || '') ? 'caixa' : 'outro', vida: /EXTRALIFE/i.test(e.tipo_original || '') });
     }));
     resumoCenas[dados.id_cena] = { entidades: dados.entidades.length, instanciadas, placeholders: instanciadas - comModelo, com_modelo: comModelo,
       por_categoria: dados.estatisticas?.por_categoria || {} };
@@ -423,11 +425,28 @@ async function iniciar() {
   const audio = new Audio();
   audio.desbloquear();
   let pontos = 0;
+  // contadores do HUD: frutas (Wumpa), caixas quebradas/total, vidas. Provisorios (configuracoes.json, fonte manual):
+  // vidas iniciais e +1 vida a cada frutas_por_vida frutas; caixa de vida = +1; cair do mapa = -1 (sem fim de jogo ainda)
+  const placar = { frutas: 0, caixas: 0, caixasTotal: 0, vidas: cfg.vidas_iniciais ?? 4 };
+  let quedasVistas = 0;
   let pausado = false;
+  const params = new URLSearchParams(location.search);
+  const comecar = () => { ui.fechar(); pausado = false; ui.cartao(); ui.esconderAviso(); };
+  const opcao = (op) => {
+    if (op === 'jogar' || op === 'continuar') comecar();
+    else if (op === 'checkpoint') {
+      const c = j.checkpoint;
+      Object.assign(j, { x: c.x, y: c.y, z: c.z, guinada: c.guinada, vx: 0, vy: 0, vz: 0, noChao: false });
+      ui.fechar(); pausado = false;
+    } else if (op === 'sair') { pausado = true; ui.abrir('telaTitulo', opcao); }
+    else if (op === 'visualizador') location.href = './index.html';
+  };
+  if (params.has('direto')) ui.cartao(); else { pausado = true; ui.abrir('telaTitulo', opcao); }
 
   const laco = criarLacoFixo(cfg.laco_hz, (dt) => {
     const a = entrada.atualizar();
-    if (entrada.apertou('pausa')) pausado = !pausado;
+    if (ui.tela) return;   // titulo/pausa/controles: o menu tem o teclado
+    if (entrada.apertou('pausa')) { pausado = true; ui.abrir('telaPausa', opcao); return; }
     if (pausado) return;
     const ix = (a.direita ? 1 : 0) - (a.esquerda ? 1 : 0);
     const iz = (a.cima ? 1 : 0) - (a.baixo ? 1 : 0);
@@ -440,11 +459,16 @@ async function iniciar() {
       if (Math.hypot(j.x - cx, j.z - cz) < 1.2 && Math.abs(j.y - cy) < 2) j.checkpoint = { x: cx, y: cy + 0.5, z: cz, guinada: j.guinada };
     }
     for (const it of itens) {
-      if (it.pego) continue;
+      if (it.pego || it.tipo === 'fixa') continue;   // caixa de ferro nao quebra
       const p = it.m.position;
       const alcance = j.giro > 0 ? 1.3 : 0.8;   // girando, alcanca as caixas um pouco mais longe
       if (Math.hypot(j.x - p.x, j.z - p.z) < alcance && Math.abs(j.y + 0.5 - p.y) < 1.2) {
         it.pego = true; it.m.visible = false; pontos++;
+        if (it.tipo === 'fruta') {
+          placar.frutas++;
+          if (placar.frutas % (cfg.frutas_por_vida ?? 100) === 0) placar.vidas++;
+        } else if (it.tipo === 'caixa') placar.caixas++;
+        if (it.vida) placar.vidas++;
       }
     }
   });
@@ -473,9 +497,12 @@ async function iniciar() {
     for (const it of itens) if (!it.pego && it.gira) it.m.rotation.y += 0.03;   // so a fruta gira; caixa fica parada
     posicionarCamera(true);
     renderer.render(cena, camera);
+    if (j.quedas > quedasVistas) { placar.vidas = Math.max(0, placar.vidas - (j.quedas - quedasVistas)); quedasVistas = j.quedas; }
+    ui.hud(placar);
     $('pontos').textContent = String(pontos);
     $('estadoJogador').textContent = pausado ? 'pausado' : j.estado;
-    estado({ tela: pausado ? 'pausa' : 'jogo', jogador: resumoJogador(j), pontuacao: pontos });
+    const tela = ui.tela === 'telaTitulo' ? 'titulo' : ui.tela ? 'pausa' : 'jogo';
+    estado({ tela, jogador: resumoJogador(j), pontuacao: pontos, hud: { ...placar } });
     requestAnimationFrame(quadro);
   };
 
@@ -483,7 +510,9 @@ async function iniciar() {
   for (let i = 0; i < 30; i++) passoJogador(j, {}, 1 / cfg.laco_hz, mundo);
   posicionarCamera(false);
   renderer.render(cena, camera);
-  estado({ tela: 'jogo', jogador: resumoJogador(j), pontuacao: 0, itens_total: itens.length });
+  placar.caixasTotal = itens.filter((i) => i.tipo === 'caixa').length;
+  ui.hud(placar);
+  estado({ tela: ui.tela === 'telaTitulo' ? 'titulo' : 'jogo', jogador: resumoJogador(j), pontuacao: 0, itens_total: itens.length, hud: { ...placar } });
   requestAnimationFrame(quadro);
   estado({ colisao: { triangulos: mundo.triangulos } });
   pronto(`${malhas.length} malhas, ${mundo.triangulos} triangulos, ${instanciadas} entidades`);

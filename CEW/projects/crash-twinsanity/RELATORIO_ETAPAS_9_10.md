@@ -462,3 +462,15 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   menos de `raio_golpe_giro_m`: DAMAGED_SPIN/*_SPUN/*_HIT, uma vez). Ex.: caranguejo ocio 32 -> CRAB_ATTACK 35 -> golpe 627.
 - Raios provisorios em configuracoes.json (fonte manual): a distancia real esta nas condicoes 47/91/92 dos scripts.
 - Teste novo `tests/criaturas.spec.js` (reacao ao se aproximar + golpe com o giro); 6 aprovados, 2 `fixme`.
+
+### Atualizacao 9f — HUD, titulo e menus
+- `app/src/interface.js` (novo) + `jogo.html`: HUD com os icones do jogo (Startup/Icons.psm: 05 Wumpa, 00 rosto do Crash):
+  frutas, caixas quebradas/total (sem as de ferro, que nao quebram) e vidas; o numero "pula" ao aumentar.
+- Tela de titulo (fundo Language/Loading/Loading2.psm, cartao Titles/American/Hub01.psm "N. Sanity Island") com
+  Jogar / Controles / Visualizador; pausa (Esc/P/Start) com Continuar / Voltar ao checkpoint / Controles / Sair para o titulo;
+  tela de controles gerada de dados/controles.json; cartao da fase ao comecar. `?direto=1` pula o titulo.
+- Regras provisorias (configuracoes.json, fonte manual): vidas_iniciais 4, frutas_por_vida 100; caixa de vida +1;
+  cair do mapa -1 (sem fim de jogo ainda). `__CEW_ESTADO.hud` e `tela` ('titulo' | 'jogo' | 'pausa').
+- Testes: `cew_helpers.abrir` escolhe "Jogar" no titulo; nucleo 9/9; Playwright 6 aprovados (2 `fixme`).
+- Nao usados: Frontend.bin (menus do original, nao decodificado), fontes Crash.psf/Arial.psf (nao decodificadas),
+  logo Titles/American/Crash.psm (sai cortado do conversor PSM), Loading1.psm (bloco preto: falha do conversor PSM).
