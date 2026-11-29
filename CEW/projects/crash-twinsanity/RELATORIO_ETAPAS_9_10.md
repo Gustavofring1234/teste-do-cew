@@ -511,3 +511,28 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   Corrida: faixa 5,6-9,5 m/s pelo ciclo RUN; 7 m/s mantido (provisorio).
 - Proximo: as constantes do controle sao lidas de tabelas via gp (.sdata do SLUS), nao literais no pseudo-C; mapear a
   .sdata e quem le cada endereco (pulo, aceleracao, gravidade do personagem). Depois: IA dos inimigos, tipos de caixa, som.
+
+### Atualizacao 13 — constantes do controle do Crash (item 1 da ordem combinada)
+- A hipotese da Atualizacao 12 (constantes na .sdata via gp) estava errada: gp = 0x3114f0 (entry) e a .sdata so tem
+  7 floats plausiveis. **As constantes estao na instancia `act_CRASH` da fase** (beach.rm2, camada 0, instancia 14):
+  depois do id do objeto (u16) vem 3 u32 e 3 listas [u32 n][n x] = 9 inteiros 16.16, **56 floats**, 3 inteiros.
+  O codigo nativo le cada um com `FUN_002618b8(inst, i)` (floats) e `FUN_00261778(saida, inst, i)` (inteiros);
+  quem chama com indices 0..0x35 esta em 0x143xxx-0x14fxxx (controle do Crash).
+- Decodificado e aplicado (configuracoes.json, fonte "dados", com funcao e indice):
+  | indice | valor | uso (funcao) |
+  |---|---|---|
+  | 6 | 2,5 | caminhar (FUN_0014fe88 caso 4; a animacao WALK media 2,6) |
+  | 7 | 9,0 | correr (FUN_0014fe88 caso 5; antes 7 provisorio) |
+  | 15 / 16 | 8,0 / 13,0 | pulo tipo 2: velocidade no ar / vertical (FUN_001489d0) |
+  | 17 / 18 | 37,556 / 57,874 | gravidade do pulo ate o topo / depois (FUN_00148648 / FUN_001488a8) -> altura 2,25 m |
+  | 19 / 20 | 8,0 / 16,0 | pulo duplo (tipo 4, apertar no ar): ar / vertical |
+  | 21 / 22 | 64,0 / 72,951 | gravidade do pulo duplo subida / descida -> +2,0 m |
+  | 23 / 24 / 25 / 26 | 11 / 5 / 10 / 14,938 | pulo tipo 5/8 (ar / vertical / g sobe / g desce) - nao usado ainda |
+  | 29 | 0,05 | janela (s) usada em FUN_00149270 - a confirmar |
+  | 38 / 39 | 0 / 0 | tipo 10 (desligado no Crash da praia) |
+- Nucleo: gravidade por fase do pulo (simples/duplo), pulo duplo 1x por salto (anim 13 via
+  COM_GENERIC_CHARACTER_DOUBLE_JUMP), velocidade no ar 8 m/s; queda de borda segue com -35 (FUN_00151758).
+  `__CEW_ESTADO` traz pulosDuplos e tipoPulo. Nucleo 9/9; Playwright 6 aprovados (2 `fixme`).
+- Pendente: se FUN_0015dec8 (teste em FUN_00149270) tambem olha o botao solto (pulo de altura variavel); tipos de
+  pulo 3/5/6/8/9 (provavel: pulo baixo, mola, deslizar...); significado dos outros floats (1 50, 2 5,2, 3 15, 4 50,
+  9 10, 10-14, 27-33, 40-49) e dos inteiros 16.16 (6/7 = 4,0 lidos junto com o pulo). Proximo: IA dos inimigos.

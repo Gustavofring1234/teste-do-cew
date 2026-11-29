@@ -47,25 +47,37 @@ export function passoJogador(j, entrada, dt, mundo) {
   if (entrada.girar && j.giro <= 0) { j.giro = c.duracao_giro_s; j.giros++; }
   if (j.giro > 0) j.giro = Math.max(0, j.giro - dt);
 
-  // pulo: so a partir do chao
-  if (entrada.pular && j.noChao) {
-    j.vy = c.velocidade_pulo_m_s;
+  // pulo (FUN_001489d0, parametros da instancia act_CRASH): do chao = tipo 2 (13 m/s, g 37,6 ate o topo e 57,9
+  // depois); apertar de novo no ar = pulo duplo, tipo 4 (16 m/s, g 64 / 73), uma vez por salto
+  if (entrada.pular && (j.noChao || (j.tipoPulo === 'simples' && c.velocidade_pulo_duplo_m_s))) {
+    const duplo = !j.noChao;
+    j.vy = duplo ? c.velocidade_pulo_duplo_m_s : c.velocidade_pulo_m_s;
+    j.tipoPulo = duplo ? 'duplo' : 'simples';
     j.noChao = false;
     j.pulos++;
+    if (duplo) j.pulosDuplos = (j.pulosDuplos || 0) + 1;
   }
 
   // horizontal: acelera ate velocidade_andar na direcao da entrada (mais devagar no ar)
   const acel = (j.noChao ? c.aceleracao_chao_m_s2 : c.aceleracao_ar_m_s2) * dt;
   // analogico pouco inclinado (< 0,6) caminha (velocidade medida na animacao WALK do original); senao corre
   const mag = Math.hypot(dir.x, dir.z);
-  const vel = mag > 0 && mag < 0.6 && c.velocidade_caminhar_m_s ? c.velocidade_caminhar_m_s : c.velocidade_andar_m_s;
-  j.caminhando = mag > 0 && vel !== c.velocidade_andar_m_s;
+  let vel = mag > 0 && mag < 0.6 && c.velocidade_caminhar_m_s ? c.velocidade_caminhar_m_s : c.velocidade_andar_m_s;
+  // no ar, o pulo do original guarda a velocidade horizontal propria (parametro 15/19 = 8 m/s)
+  if (!j.noChao && j.tipoPulo && c.velocidade_ar_m_s) vel = Math.max(Math.min(vel, c.velocidade_ar_m_s), Math.hypot(j.vx, j.vz));
+  j.caminhando = j.noChao && mag > 0 && mag < 0.6 && !!c.velocidade_caminhar_m_s;
   j.vx = aproximar(j.vx, mag > 0 ? dir.x / mag * vel : 0, acel);
   j.vz = aproximar(j.vz, mag > 0 ? dir.z / mag * vel : 0, acel);
   if (temDirecao) j.guinada = Math.atan2(dir.x, dir.z);
 
-  // vertical: gravidade do original (-35 m/s2), limitada a velocidade maxima de queda
-  if (!j.noChao) j.vy = Math.max(j.vy + c.gravidade_m_s2 * dt, -c.velocidade_queda_max_m_s);
+  // vertical: durante o pulo, gravidade do tipo de pulo (subida ate o topo, descida depois: FUN_00148648/FUN_001488a8);
+  // fora do pulo (caiu de uma borda), a do componente de fisica (-35, FUN_00151758). Limitada a queda maxima.
+  if (!j.noChao) {
+    let g = c.gravidade_m_s2;
+    if (j.tipoPulo === 'simples' && c.gravidade_pulo_subida_m_s2) g = j.vy > 0 ? c.gravidade_pulo_subida_m_s2 : c.gravidade_pulo_descida_m_s2;
+    else if (j.tipoPulo === 'duplo' && c.gravidade_pulo_duplo_subida_m_s2) g = j.vy > 0 ? c.gravidade_pulo_duplo_subida_m_s2 : c.gravidade_pulo_duplo_descida_m_s2;
+    j.vy = Math.max(j.vy + g * dt, -c.velocidade_queda_max_m_s);
+  }
 
   // movimento horizontal com parede: tenta o passo inteiro, depois cada eixo (desliza na parede)
   const meio = j.y + c.altura_jogador_m * 0.5;
@@ -86,7 +98,7 @@ export function passoJogador(j, entrada, dt, mundo) {
   j.y += j.vy * dt;
   const h = mundo.chao(j.x, j.y + c.altura_degrau_m + Math.max(0, -j.vy * dt), j.z);
   if (h !== null && j.vy <= 0 && j.y <= h + (j.noChao ? c.altura_degrau_m : 0)) {
-    j.y = h; j.vy = 0; j.noChao = true;
+    j.y = h; j.vy = 0; j.noChao = true; j.tipoPulo = null;
   } else if (j.noChao && (h === null || j.y - h > c.altura_degrau_m)) {
     j.noChao = false;                     // saiu da borda: comeca a cair
   }
@@ -94,7 +106,7 @@ export function passoJogador(j, entrada, dt, mundo) {
   // queda para fora da fase (FUN_00151758: y < -120 dispara o evento 0xb) -> volta ao checkpoint
   if (j.y < c.queda_morte_y_m) {
     Object.assign(j, { x: j.checkpoint.x, y: j.checkpoint.y, z: j.checkpoint.z, guinada: j.checkpoint.guinada,
-      vx: 0, vy: 0, vz: 0, noChao: false, giro: 0 });
+      vx: 0, vy: 0, vz: 0, noChao: false, giro: 0, tipoPulo: null });
     j.quedas++;
   }
 
@@ -112,5 +124,5 @@ export function passoJogador(j, entrada, dt, mundo) {
 export function resumoJogador(j) {
   const r = (v) => Math.round(v * 1000) / 1000;
   return { x: r(j.x), y: r(j.y), z: r(j.z), vy: r(j.vy), guinada: r(j.guinada), noChao: j.noChao, estado: j.estado,
-    pulos: j.pulos, giros: j.giros, quedas: j.quedas };
+    pulos: j.pulos, pulosDuplos: j.pulosDuplos || 0, tipoPulo: j.tipoPulo || null, giros: j.giros, quedas: j.quedas };
 }

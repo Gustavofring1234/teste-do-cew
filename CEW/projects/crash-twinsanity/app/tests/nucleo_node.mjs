@@ -39,17 +39,21 @@ caso('pulo sobe ~v^2/(2g) e volta ao chao', () => {
   passoJogador(j, { pular: true }, dt, mundo);
   let topo = 0;
   for (let t = 0; t < 2; t += dt) { passoJogador(j, {}, dt, mundo); topo = Math.max(topo, j.y); }
-  const esperado = cfg.velocidade_pulo_m_s ** 2 / (2 * -cfg.gravidade_m_s2);
+  const esperado = cfg.velocidade_pulo_m_s ** 2 / (2 * -cfg.gravidade_pulo_subida_m_s2);   // 2,25 m no original
   assert.ok(Math.abs(topo - esperado) < 0.25, `topo=${topo} esperado=${esperado}`);
   assert.equal(j.noChao, true); assert.equal(j.pulos, 1);
 });
 
-caso('nao pula no ar (sem pulo duplo)', () => {
+caso('pulo duplo uma vez no ar (tipo 4: 16 m/s, g 64)', () => {
   const j = rodar(criarJogador({ x: 0, y: 0, z: 0 }, cfg), {}, 0.1);
   passoJogador(j, { pular: true }, dt, mundo);
   rodar(j, {}, 0.1);
   passoJogador(j, { pular: true }, dt, mundo);
-  assert.equal(j.pulos, 1);
+  assert.ok(j.vy > 14, `vy=${j.vy}`); assert.equal(j.tipoPulo, 'duplo');
+  passoJogador(j, { pular: true }, dt, mundo);   // terceiro aperto no ar nao conta
+  assert.equal(j.pulos, 2); assert.equal(j.pulosDuplos, 1);
+  rodar(j, {}, 3);
+  assert.equal(j.noChao, true); assert.equal(j.tipoPulo, null);
 });
 
 caso('giro dura duracao_giro_s', () => {

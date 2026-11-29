@@ -455,7 +455,7 @@ async function iniciar() {
     ? (Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP')
     : ESTADO_SCRIPT[j.estado]);
   const ATERRISSAR = new Set(['COM_GENERIC_CHARACTER_SOFT_LAND', 'COM_GENERIC_CHARACTER_MOVING_LAND']);
-  const UMA_VEZ = new Set(['COM_GENERIC_CHARACTER_RUNNING_JUMP', 'COM_GENERIC_CHARACTER_STANDING_JUMP', 'COM_CRASH_SPIN', ...ATERRISSAR]);
+  const UMA_VEZ = new Set(['COM_GENERIC_CHARACTER_RUNNING_JUMP', 'COM_GENERIC_CHARACTER_STANDING_JUMP', 'COM_GENERIC_CHARACTER_DOUBLE_JUMP', 'COM_CRASH_SPIN', ...ATERRISSAR]);
   let mixer = null, acaoAtual = null, scriptAtual = null, clipeAtual = null;
   const vistos = { pulos: j.pulos, giros: j.giros, noChao: true };   // o nascimento nao conta como aterrissagem
   const historico = [];   // scripts tocados, em ordem (os testes conferem sem depender da taxa de quadros)
@@ -471,7 +471,8 @@ async function iniciar() {
     // pulo e giro sao eventos (como no original, o botao dispara o script): valem mesmo se o estado ja mudou
     // entre dois quadros; e o clipe de uma vez segue ate o fim antes do proximo estado (ex.: pulo -> queda)
     let forcar = false;
-    if (j.pulos > vistos.pulos) { nome = Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP'; forcar = true; }
+    if (j.pulos > vistos.pulos && j.tipoPulo === 'duplo') { nome = 'COM_GENERIC_CHARACTER_DOUBLE_JUMP'; forcar = true; }
+    else if (j.pulos > vistos.pulos) { nome = Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP'; forcar = true; }
     if (j.giros > vistos.giros) { nome = 'COM_CRASH_SPIN'; forcar = true; }
     // aterrissagem (evento: estava no ar e tocou o chao): parado -> SOFT_LAND (anim 6), correndo -> MOVING_LAND (anim 60)
     if (!forcar && j.noChao && !vistos.noChao && j.estado !== 'girando') {
