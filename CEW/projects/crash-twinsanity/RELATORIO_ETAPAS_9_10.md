@@ -438,3 +438,11 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   peixes 1197/1198). Caranguejo: o script inicial (COM_GLOBAL_CRAB_START) nao tem DoAnim -> segue na pose de ligacao.
 - `__CEW_ESTADO.criaturas_animadas`; o marco `abre` exige > 0. Playwright 5 aprovados (2 `fixme`).
 - Para testar: `cd app && npx vite --host 0.0.0.0 --port 5173` -> `/jogo.html` (no Codespace, porta 5173 encaminhada).
+
+### Atualizacao 9c — sub-scripts e aterrissagem
+- Estados de script chamam sub-scripts (campo script >= 0). `dados/scripts/*.json` agora lista, por script, os
+  sub-scripts alcancaveis com nome e DoAnims (ex.: COM_GLOBAL_CRAB_START -> COM_GLOBAL_CRAB_IDLE -> slot 7 -> anim 32).
+- Criaturas: ocio = 1o DoAnim de sub-script *_IDLE, senao o do script inicial, senao outro sub-script (com clipe existente).
+  Animadas na montagem da praia: 45 -> **81** (caranguejo, minhoca IDLE 100, gaivota IDLE 885...).
+- Crash: aterrissagem como evento (ar -> chao): parado SOFT_LAND (anim 6), correndo MOVING_LAND (anim 60);
+  o marco acao_principal confere. Playwright 5 aprovados (2 `fixme`).

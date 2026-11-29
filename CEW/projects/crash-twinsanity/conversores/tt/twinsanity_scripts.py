@@ -167,6 +167,28 @@ def doanims(s: dict, anims: list[int]) -> list[dict]:
     return saida
 
 
+def subscripts(s: dict, scr: dict[int, bytes], anims: list[int], limite: int = 40) -> list[dict]:
+    """Scripts que os estados chamam (campo script >= 0 do estado), em largura, sem repetir: nome e DoAnims de cada um.
+    Ex.: COM_GLOBAL_CRAB_START -> estado 3 roda COM_GLOBAL_CRAB_IDLE (DoAnim slot 7 -> anim 32)."""
+    saida, vistos, fila = [], {s["id"]}, [s]
+    while fila and len(saida) < limite:
+        atual = fila.pop(0)
+        for e in atual.get("estados", []):
+            sid = e["script"]
+            if sid < 0 or sid in vistos or sid not in scr:
+                continue
+            vistos.add(sid)
+            try:
+                sub = ler_script(scr[sid])
+            except ErroScript:
+                continue
+            if sub["tipo"] != "principal":
+                continue
+            saida.append({"script": sid, "nome": sub["nome"], "doanim": doanims(sub, anims)})
+            fila.append(sub)
+    return saida
+
+
 def scripts_da_fase(fase: bytes, default: bytes | None = None) -> dict:
     fontes = []
     for b in (default, fase):  # a fase tem prioridade sobre o global
@@ -188,7 +210,8 @@ def scripts_da_fase(fase: bytes, default: bytes | None = None) -> dict:
                 for m in cab.get("principais", []) if cab["tipo"] == "cabecalho" else [h]:
                     if m in scr:
                         s = ler_script(scr[m])
-                        lista.append({"slot": slot, "script": m, "nome": s.get("nome"), "doanim": doanims(s, anims)})
+                        lista.append({"slot": slot, "script": m, "nome": s.get("nome"), "doanim": doanims(s, anims),
+                                      "subscripts": subscripts(s, scr, anims)})
             objetos[str(oid)] = {"nome": nome.rsplit("|", 1)[-1], "scripts": lista}
     return objetos
 

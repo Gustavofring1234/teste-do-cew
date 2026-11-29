@@ -213,13 +213,19 @@ async function iniciar() {
   const geoItem = new THREE.BoxGeometry(0.5, 0.5, 0.5);
   const geoMarca = new THREE.OctahedronGeometry(0.3);
   const resumoCenas = {};
-  // criaturas: loop do 1o DoAnim do script do slot 0 (script inicial do objeto, dados/scripts/<pedaco>.json);
-  // sem DoAnim nesse script (ex.: caranguejo) a criatura fica na pose de ligacao
+  // criaturas: animacao de ocio pelo script inicial (slot 0) do objeto (dados/scripts/<pedaco>.json): 1o DoAnim de um
+  // sub-script *_IDLE que ele chama (ex.: COM_GLOBAL_CRAB_IDLE -> anim 32), senao o do proprio script, senao o de
+  // outro sub-script; so vale clipe que exista no GLB
   const mixersCriaturas = [];
   let criaturasAnimadas = 0;
   const animarCriatura = (m, scriptsObj) => {
-    const d = scriptsObj?.scripts.find((x) => x.slot === 0)?.doanim.find((k) => k.animacoes.length);
-    const clipe = d && m.userData.clipes.find((c) => c.name === `anim_${d.animacoes[0]}`);
+    const s0 = scriptsObj?.scripts.find((x) => x.slot === 0);
+    if (!s0) return;
+    const subs = s0.subscripts || [];
+    const candidatos = [...subs.filter((x) => /_IDLE$/.test(x.nome)), s0, ...subs.filter((x) => !/_IDLE$/.test(x.nome))]
+      .flatMap((x) => x.doanim.flatMap((d) => d.animacoes));
+    let clipe = null;
+    for (const id of candidatos) { clipe = m.userData.clipes.find((c) => c.name === `anim_${id}`); if (clipe) break; }
     if (!clipe) return;
     const mx = new THREE.AnimationMixer(m);
     const acao = mx.clipAction(clipe);
@@ -298,9 +304,10 @@ async function iniciar() {
   const scriptDoEstado = () => (j.estado === 'pulando'
     ? (Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP')
     : ESTADO_SCRIPT[j.estado]);
-  const UMA_VEZ = new Set(['COM_GENERIC_CHARACTER_RUNNING_JUMP', 'COM_GENERIC_CHARACTER_STANDING_JUMP', 'COM_CRASH_SPIN']);
+  const ATERRISSAR = new Set(['COM_GENERIC_CHARACTER_SOFT_LAND', 'COM_GENERIC_CHARACTER_MOVING_LAND']);
+  const UMA_VEZ = new Set(['COM_GENERIC_CHARACTER_RUNNING_JUMP', 'COM_GENERIC_CHARACTER_STANDING_JUMP', 'COM_CRASH_SPIN', ...ATERRISSAR]);
   let mixer = null, acaoAtual = null, scriptAtual = null, clipeAtual = null;
-  const vistos = { pulos: j.pulos, giros: j.giros };
+  const vistos = { pulos: j.pulos, giros: j.giros, noChao: true };   // o nascimento nao conta como aterrissagem
   const historico = [];   // scripts tocados, em ordem (os testes conferem sem depender da taxa de quadros)
   const scriptsCrash = modeloCrash
     ? await json(`./dados/scripts/${FASE}.json`).then((d) => d.objetos[String(spawnCrash.propriedades?.objeto_id ?? 0)]?.scripts || []).catch(() => [])
@@ -316,8 +323,14 @@ async function iniciar() {
     let forcar = false;
     if (j.pulos > vistos.pulos) { nome = Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP'; forcar = true; }
     if (j.giros > vistos.giros) { nome = 'COM_CRASH_SPIN'; forcar = true; }
-    vistos.pulos = j.pulos; vistos.giros = j.giros;
-    if (!forcar && UMA_VEZ.has(scriptAtual) && acaoAtual?.isRunning() && !j.noChao === /JUMP$/.test(scriptAtual)) nome = scriptAtual;
+    // aterrissagem (evento: estava no ar e tocou o chao): parado -> SOFT_LAND (anim 6), correndo -> MOVING_LAND (anim 60)
+    if (!forcar && j.noChao && !vistos.noChao && j.estado !== 'girando') {
+      nome = j.estado === 'andando' ? 'COM_GENERIC_CHARACTER_MOVING_LAND' : 'COM_GENERIC_CHARACTER_SOFT_LAND'; forcar = true;
+    }
+    vistos.pulos = j.pulos; vistos.giros = j.giros; vistos.noChao = j.noChao;
+    // a aterrissagem parada segue ate o fim enquanto o Crash nao anda; andando, a corrida assume logo
+    if (!forcar && ATERRISSAR.has(scriptAtual) && acaoAtual?.isRunning() && ['parado', 'ocioso'].includes(j.estado)) nome = scriptAtual;
+    if (!forcar && /JUMP$/.test(scriptAtual || '') && acaoAtual?.isRunning() && !j.noChao) nome = scriptAtual;
     if (!forcar && scriptAtual === 'COM_CRASH_SPIN' && acaoAtual?.isRunning()) nome = scriptAtual;
     if (forcar || nome !== scriptAtual) {
       scriptAtual = nome;
