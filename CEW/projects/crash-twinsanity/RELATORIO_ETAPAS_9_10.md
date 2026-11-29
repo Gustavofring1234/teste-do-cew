@@ -145,3 +145,72 @@ Plano: 3.190 traduzidas + 29 testadas, 3.048 pendentes, 1 reprovada. Haiku fez o
   Matar o Gemini pelo PID do python (`ps -eo pid,args | grep [t]raducao_gemini.py`), nao pelo `$!` do setsid (e o bash).
 - Proximo: Haiku nos lotes 37–59; Gemini segue 60–132.
 - Revisar: `FUN_0018b0f0` (chamada omitida, ver codigo/revisar.txt); laco infinito com stub do SDK em `FUN_002af3e0`/`FUN_002af6b0`.
+
+### Atualizacao 3 (2026-11-28) — codespace caiu; trabalho recuperado e retomado
+- Na queda, o Gemini estava rodando (lotes 60–132) e havia agentes Haiku nos lotes 37–46. **Nada se perdeu no disco**, mas
+  163 traducoes do Gemini e 182 do Haiku (lote 39 inteiro + partes de 38/41/43/45/46) nao tinham sido registradas.
+- `traducao_lote.py registrar` ganhou `--ids ARQ` (um id por linha): registrar so o que foi feito, sem tocar nas traducoes velhas.
+  Registradas 345 (1 reprovada: `FUN_002afc00` importava funcoes do SDK como arquivo; foi para o Haiku).
+- Plano apos recuperar: **3.695 traduzidas + 29 testadas, 2.543 pendentes**, 63 lotes completos.
+- `/tmp/twinsanity` (ISO extraida) **foi apagado no reinicio** — reextrair se precisar reconverter assets.
+- Retomado: Gemini nos lotes 60–132; Haiku com listas `codigo/listas/resto_0..14.txt` (578 unidades: o que faltava dos
+  lotes 38–59 + falhas antigas do Gemini). As falhas do Gemini dos lotes 60+ ficaram com o proprio Gemini (evita conflito).
+- Registrar os resto_*: `python scripts/traducao_lote.py registrar --projeto crash-twinsanity --lotes 38-59`; Gemini: `--ids codigo/gemini_feitos.txt`.
+
+### Atualizacao 4 (2026-11-28 17h) — segunda queda; verificado e retomado
+- Encontrado: Gemini parado (`gemini_parar` + cota esgotada), Haiku tinha terminado todos os `resto_*`. 14 traducoes soltas registradas.
+- Plano: **4.454 traduzidas + 29 testadas, 1.785 pendentes** (todas nos lotes 60–132); lotes 0–59 completos.
+- Retomado: Gemini nos lotes **60–110**; Haiku nas listas `codigo/listas/fim_0..21.txt` (859 unidades pendentes dos lotes **111–132**).
+  `fim_20` e `fim_21` esperam vaga (limite de 20 agentes).
+- Registrar depois: Haiku `--lotes 111-132` (seguro: so muda pendente/reprovada nao-esqueleto... **cuidado**: lotes 111+ podem ter
+  traducoes velhas; usar `--ids codigo/listas/fim_ids.txt`); Gemini `--ids codigo/gemini_feitos.txt`.
+- Zip/ISO do jogo **apagado** a pedido. Guardados em `projects/crash-twinsanity/original_iso/` (ignorado pelo git): `SLUS_209.09`
+  (sha256 8d114879… = o analisado), `SYSTEM.CNF`, `CRASH.BH`. Conteudo do `CRASH.BD` ja extraido em `build/extraido/`, audio MB/MH
+  extraido (ADS) e os 22 videos PSS ja convertidos em WebM. Nao guardados: IRX do IOP (drivers do PS2, sem uso no navegador).
+- Ao terminar os agentes: corrigir arquivos que usam `registrarFuncao` sem importar de `_runtime.js` (~45, ex. FUN_0029e408,
+  FUN_001ec830, FUN_00211d30) — quebram a carga dos que importam deles. Revisar: lacos `while` com stub do SDK em FUN_002af5d0/FUN_002ae860;
+  strings literais passadas como string JS (FUN_002ad650, FUN_002ad8f0).
+
+### Atualizacao 5 (2026-11-28 ~18h) — Haiku parado a pedido
+- Haiku terminou `fim_0..21` + `fim_18b`/`fim_falhas` (Sonnet nas funcoes grandes). Registradas 857; ficaram 2 sem traducao
+  (`FUN_0021f0a0`, `FUN_0024e9d0`) em `codigo/listas/fim_falhas2.txt` (usar Sonnet).
+- Problema do `registrarFuncao` sem import: era transitorio (escrita concorrente); 0 arquivos com o problema.
+- Plano: **5.437 traduzidas + 29 testadas, 802 pendentes** (todas nos lotes 60–110, com o Gemini). 109 lotes completos.
+- Gemini segue em 60–110; registrar com `--ids codigo/gemini_feitos.txt` quando terminar.
+- Gemini parado a pedido (`codigo/gemini_parar` criado — apagar antes de retomar). Retomar: `python scripts/traducao_gemini.py --projeto crash-twinsanity --lotes 60-110 --threads 12`.
+- Final apos parar tudo: **5.463 traduzidas + 29 testadas, 776 pendentes** (lotes 60–110), 110 lotes completos.
+
+### Atualizacao 6 (2026-11-29) — traducao da skill 09 concluida
+- **Chaves do Gemini:** 4 das 6 chaves davam 401 ("bound service account is deleted or disabled"). Removidas do `CEW/.env`;
+  `GEMINI_API_KEY` e `GEMINI_API_KEYS` agora usam so as 2 que funcionam (…z3Jw, …DNag).
+- **Divisao Gemini + Haiku** (sem sobreposicao por lote): Gemini nos lotes 91–93; Haiku (um agente por lote) nos lotes 94–110
+  com listas `codigo/listas/haiku_94..110.txt`; Sonnet nas 2 funcoes grandes de `fim_falhas2.txt` (`FUN_0021f0a0`, `FUN_0024e9d0`).
+  Registrado com `--ids` (`codigo/listas/haiku_reg*.txt`, `fim_falhas2_ids.txt`, `codigo/gemini_feitos.txt`).
+- **Plano final: 6.239 traduzidas + 29 testadas, 0 pendentes, 491 descartadas. 133/133 lotes completos.**
+- Verificacao: `node --check` passa nos 6.272 arquivos `FUN_*.js`; `node scripts/verificar_traducoes.mjs <pasta>` retorna `{}`.
+  Os 5 arquivos que ainda tem "ainda nao traduzida" sao do SDK descartado (`FUN_002c06c8`, `FUN_002c2428`, `FUN_002c26a8`,
+  `FUN_002c27c0`, `FUN_002d6618`). Nenhuma traducao nova foi executada com dados reais — so carga e verificador.
+- Corrigido: `FUN_0014f808` usava `0x3e800000` como inteiro numa multiplicacao (`lui`+`mtc1` copia bits: e 0,25) → `f32bits(0x3e800000)`.
+  Varredura por esse padrao nas demais traducoes nao achou outro caso. Lote 110: 24 funcoes com corpo identico geradas de um molde —
+  conferido, o pseudo-C delas e identico.
+
+### Revisar (marcas `// CEW:` dos lotes 94–110)
+- Variaveis lidas antes de escrita no pseudo-C (assumidas 0 ou lidas da pilha emulada): `FUN_00208420`, `FUN_00215d80`, `FUN_00216b70`,
+  `FUN_00152468`, `FUN_00159278`, `FUN_0014c7d8`, `FUN_0028b7e8`, `FUN_0028be10`, `FUN_0028c358`, `FUN_0028cc38`, `FUN_0029bae8`,
+  `FUN_002b43a0`, `FUN_001ccf80`.
+- Layout de pilha/struct inferido dos nomes do Ghidra: `FUN_0028e218`, `FUN_0028fac8`, `FUN_00290170`, `FUN_00299810`, `FUN_0029b138`,
+  `FUN_001095b0`, `FUN_001fdeb0`, `FUN_00216f58`, `FUN_00217a38` (derivada de `FUN_00216f58`), `FUN_00209bc8`, `FUN_001c9ff8`,
+  `FUN_00123178`, `FUN_001ca8b8`, `FUN_001e94e8`, e os do lote 95 (`FUN_0022c330`, `FUN_0022c950`, `FUN_0022cd68`, `FUN_002335d8`,
+  `FUN_00244538`, `FUN_00247ae0`, `FUN_002457f0`, `FUN_00248918`, `FUN_002498e8`, `FUN_0024ee10`, `FUN_00250550`, `FUN_00250a88`).
+- `special2` (MMI) gravado como 0 nas funcoes de pacote DMA do lote 109 (`FUN_001ba3a8`, `FUN_001bab50`, `FUN_001bae58`, `FUN_001bb478`).
+- Argumentos faltando no pseudo-C completados: `FUN_0016ad68` (4o arg = 0 para `FUN_0025a760`), `FUN_0022cd68`, chamadas a
+  `FUN_001413a8(p1)` no lote 100, `FUN_001815f0()` sem argumentos no lote 96.
+- Teste `bVar1 - 2 < 3` tratado como sem sinal em `FUN_0014c7d8`; ponteiro passado onde o prototipo pede float em `FUN_00232a30`.
+- Gotos reestruturados: `FUN_001e9378`, `FUN_001edc00`; funcoes longas para conferir: `FUN_00205858`, `FUN_0019d248`.
+- Lacos que giram para sempre se a memoria nao estiver consistente (igual ao original): desvinculacao em `FUN_001bca20`, `FUN_001bdc58`,
+  `FUN_001c0b08`, `FUN_001c3f40`, `FUN_001c3fe8`, `FUN_001c46e0`, `FUN_001c48b0`; `FUN_00296a08` (p1[7] == 0).
+
+### Proximos passos
+- Skill 09: itens 2–6 de "O que falta na skill 09" (ordem a partir da entrada, 80 funcoes com `halt_baddata`, varredura de revisao,
+  teste diferencial com gcc, automatizar no CEW) + a lista "Revisar" acima.
+- Skill 10: lista "O que falta na skill 10" (caixas/frutas, animacao, constantes reais do andar/pulo, laco 60 Hz, ligar funcoes traduzidas ao jogo).

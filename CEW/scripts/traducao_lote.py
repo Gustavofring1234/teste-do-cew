@@ -143,8 +143,11 @@ def _verificar(p: Projeto, arquivos: list[Path]) -> dict[str, list[str]]:
         return {a.name: [f"verificador falhou: {r.stderr[-300:]}"] for a in arquivos}
 
 
-def registrar(p: Projeto, faixa: str) -> None:
-    ids = {x["id"] for lote in _lotes(p, faixa) for x in lote["unidades"]}
+def registrar(p: Projeto, faixa: str, arquivo_ids: str | None = None) -> None:
+    if arquivo_ids:  # registra so os ids listados (um por linha), ex.: codigo/gemini_feitos.txt
+        ids = {x.strip() for x in Path(arquivo_ids).read_text(encoding="utf-8").splitlines() if x.strip()}
+    else:
+        ids = {x["id"] for lote in _lotes(p, faixa) for x in lote["unidades"]}
     plano = codigo.ler_plano(p)
     c: Counter = Counter()
     arquivos = [p.pasta / u["destino"] for u in plano["unidades"] if u["id"] in ids and (p.pasta / u["destino"]).is_file()]
@@ -197,6 +200,7 @@ def main() -> int:
     ap.add_argument("--tamanho", type=int, default=40)
     ap.add_argument("--lotes", default="0")
     ap.add_argument("--gemini", action="store_true")
+    ap.add_argument("--ids", help="registrar: arquivo com um id por linha (no lugar de --lotes)")
     ap.add_argument("--threads", type=int, default=8)
     a = ap.parse_args()
     p = Projeto.abrir(a.projeto, criar=False)
@@ -205,7 +209,7 @@ def main() -> int:
     elif a.acao == "pacotes":
         pacotes(p, a.lotes, a.gemini, a.threads)
     elif a.acao == "registrar":
-        registrar(p, a.lotes)
+        registrar(p, a.lotes, a.ids)
     else:
         status(p)
     return 0
