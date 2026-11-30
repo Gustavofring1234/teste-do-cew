@@ -640,3 +640,21 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   (anim 14, 1,28 s + 0,5 s) / explosao (TNT/nitro) = lancado (anim 654 + arremesso) + 1,2 s. Sem controle durante a cena; depois
   volta ao checkpoint; cada morte custa 1 vida. Halo sintetico no anjo (PROVISORIO); sobe 2 m/s e some.
 - Testes: nucleo 18/18; `tests/morte.spec.js` 3 aprovados (fundo do mar = afogar com anjo 1206, criatura = anim 14, explosao = 654).
+
+### Atualizacao 20 — camera nao atravessa a geometria
+- `adaptadores/colisao.js`: novo `raio(ox,oy,oz,dx,dy,dz,max)` (primeiro triangulo de qualquer inclinacao; varre as celulas do raio).
+- `jogo.js`: grade de colisao propria da camera (a colisao do jogo sem as barreiras invisiveis, tipo 27); raio do alvo (Crash + 1,2 m)
+  ate a posicao desejada; se bater, aproxima com folga de 0,35 m (minimo 1,2 m). Suavizacao: encurta rapido (18/s) e volta devagar
+  (2/s). `?cam_colisao=0` desliga. `__CEW_ESTADO.camera.distancia_efetiva/distancia_pedida`, `__CEW_TESTE.camera()/raioCamera`.
+- Original: nao verificado (o SLUS esta sem nomes e nao achei a funcao da camera); a folga e os tempos sao PROVISORIOS.
+- Teste `tests/camera.spec.js`: acha um ponto com parede atras da camera, a distancia efetiva encurta e nao ha nada entre o alvo e a camera.
+
+### Atualizacao 21 — rotacao automatica da camera por zona (yaw)
+- **Convencao** (dados, 4 de 4 transicoes): na sequencia de zonas do caminho da praia 6 -> 5 -> 9 -> 7 -> 8 (centros em
+  dados/cameras/beach.json) a direcao do percurso entre centros e 116, 187, 130 e 142 graus e os yaw das zonas -59, 6,8, -49,8 e -31,9:
+  **yaw da zona = percurso + 180**, i.e. a direcao do alvo para a camera. No jogo (camera olha para (sin yaw, cos yaw)) vale
+  yaw_jogo = yaw_zona + 180 + rotacao Y da matriz do pedaco. As zonas alongadas em z (hubb#1 0 graus, beach#1 4, beach#4 180) ficam
+  alinhadas ao eixo, coerente. Codigo da camera no SLUS nao lido.
+- Ligado por padrao: ao entrar numa zona a camera gira pelo caminho mais curto no tempo de mistura dela (zona sem yaw = mantem).
+  `?cam_yaw=0` desliga, `?cam_yaw_ajuste=graus` soma ajuste. Teste `tests/camera_yaw.spec.js` (zonas beach#9 e #7).
+- Sub-cameras (trilho/spline/ponto): nao feitas — a camada de dados so traz as zonas retangulares (tipo/tipo2 sempre null); formato dos trilhos nao decodificado.

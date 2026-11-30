@@ -220,6 +220,7 @@ async function iniciar() {
   // superficies que matam: bit 9 dos flags (efeito de contato, FUN_00135af8/FUN_00135c58 -> FUN_00140958) com dano 100 no bloco
   // de efeito (+0x40, FUN_0027e5d0): tipos 3, 4, 5, 23 (fundo do mar), 26. `?perigo=0` desliga (conferencia).
   const mortais = new Set(tabelaSup.filter((x) => x.mortal).map((x) => x.id));
+  const trisCamera = [];   // colisao sem as barreiras invisiveis (27): a camera nao bate nelas
   const trisMortais = [], trisAfogar = [];   // 23 = fundo do mar (afogar); 3, 4, 5, 26 = outras superficies mortais
   let passaveis = 0;
   const verColisao = new URLSearchParams(location.search).get('colisao') === 'ver';
@@ -277,6 +278,7 @@ async function iniciar() {
         if (paredesAbertas.some((w) => naParede(cx, cy, cz, w))) { barreirasAbertas++; continue; }
       }
       for (let k = 0; k < 9; k++) tris.push(local[9 * i + k]);
+      if (sup[i] !== BARREIRA) for (let k = 0; k < 9; k++) trisCamera.push(local[9 * i + k]);
     }
     if (verColisao) {
       const geo = new THREE.BufferGeometry();
@@ -290,6 +292,7 @@ async function iniciar() {
   }));
   const mundo = criarColisao(new Float32Array(tris), { celula: 2 });
   // area mortal: os pes tocam (ou ja passaram um pouco de) um triangulo de superficie mortal
+  const gradeCamera = criarColisao(new Float32Array(trisCamera), { celula: 2 });
   const gradePerigo = trisMortais.length ? criarColisao(new Float32Array(trisMortais), { celula: 2 }) : null;
   const gradeAfogar = trisAfogar.length ? criarColisao(new Float32Array(trisAfogar), { celula: 2 }) : null;
   const toca = (g, x, y, z) => { const h = g?.chao(x, y + 0.6, z); return h != null && y - h <= 0.35; };
@@ -648,8 +651,11 @@ async function iniciar() {
   // orientadas; com o Crash dentro, a camera mistura (no tempo de mistura da zona) para o pitch/yaw/distancia dela.
   // Fora das zonas: padrao provisorio = o valor mais comum nas zonas (10 m, 30 graus) e o yaw atual.
   // Os controles sao relativos ao yaw atual da camera ("cima" anda para longe dela).
-  const USAR_YAW_ZONA = new URLSearchParams(location.search).get('cam_yaw') === '1';
-  const YAW_AJUSTE = THREE.MathUtils.degToRad(Number(new URLSearchParams(location.search).get('cam_yaw_ajuste')) || 0);   // conferencia da convencao
+  const USAR_YAW_ZONA = new URLSearchParams(location.search).get('cam_yaw') !== '0';   // ligado por padrao (Atualizacao 20)
+  // Convencao do yaw da zona (conferida nos dados, Atualizacao 20): na sequencia de zonas do caminho da praia (6 -> 5 -> 9 -> 7 -> 8) o
+  // yaw da zona = direcao do percurso + 180 graus, ou seja, e a direcao do ALVO para a CAMERA; o jogo usa yaw = direcao em que a
+  // camera olha, entao yaw_jogo = yaw_zona + 180. `?cam_yaw_ajuste=graus` soma um ajuste extra (conferencia).
+  const YAW_AJUSTE = THREE.MathUtils.degToRad(180 + (Number(new URLSearchParams(location.search).get('cam_yaw_ajuste')) || 0));
   const CAM_PADRAO = { distancia_m: cfg.camera_distancia_m ?? 10, pitch_graus: cfg.camera_pitch_graus ?? 30 };
   const zonas = [];
   await Promise.all(pecas.map(async (p) => {
@@ -659,10 +665,11 @@ async function iniciar() {
     const qP = new THREE.Quaternion().setFromRotationMatrix(M);
     for (const c of d?.cameras || []) {
       const q = qP.clone().multiply(new THREE.Quaternion(...c.rotacao));
-      zonas.push({ ...c, pedaco: nome, centro: new THREE.Vector3(...c.posicao).applyMatrix4(M), qInv: q.clone().invert(), m: new THREE.Vector3(...c.meia_dimensao) });
+      zonas.push({ ...c, pedaco: nome, yawPeca: Math.atan2(M.elements[8], M.elements[10]), centro: new THREE.Vector3(...c.posicao).applyMatrix4(M), qInv: q.clone().invert(), m: new THREE.Vector3(...c.meia_dimensao) });
     }
   }));
-  const cam = { yaw: guinada0, pitch: THREE.MathUtils.degToRad(CAM_PADRAO.pitch_graus), dist: CAM_PADRAO.distancia_m, zona: null };
+  const CAM_FOLGA_M = 0.35, CAM_MIN_M = 1.2;
+  const cam = { semColisao: new URLSearchParams(location.search).get('cam_colisao') === '0', yaw: guinada0, pitch: THREE.MathUtils.degToRad(CAM_PADRAO.pitch_graus), dist: CAM_PADRAO.distancia_m, zona: null };
   const fwd = new THREE.Vector3(), dir = new THREE.Vector3();
   const atualizarEixos = () => { fwd.set(Math.sin(cam.yaw), 0, Math.cos(cam.yaw)); dir.set(-fwd.z, 0, fwd.x); };
   atualizarEixos();
@@ -688,8 +695,8 @@ async function iniciar() {
     }
     const alvoPitch = THREE.MathUtils.degToRad(z?.pitch_graus ?? CAM_PADRAO.pitch_graus);
     const alvoDist = z?.distancia_m ?? CAM_PADRAO.distancia_m;
-    // yaw da zona: convencao ainda nao confirmada (testar com ?cam_yaw=1 e ?cam_yaw_ajuste=graus); pitch/distancia/mistura valem
-    const alvoYaw = USAR_YAW_ZONA && z?.yaw_graus != null ? THREE.MathUtils.degToRad(z.yaw_graus) + YAW_AJUSTE : cam.yaw;
+    // yaw da zona (null = fica o yaw atual): a camera gira suavemente ate ele no tempo de mistura da zona
+    const alvoYaw = USAR_YAW_ZONA && z?.yaw_graus != null ? THREE.MathUtils.degToRad(z.yaw_graus) + z.yawPeca + YAW_AJUSTE : cam.yaw;
     const k = suave ? 1 - Math.exp(-dt * 3 / Math.max(0.1, z?.mistura_s ?? 1)) : 1;
     cam.pitch += (alvoPitch - cam.pitch) * k;
     cam.dist += (alvoDist - cam.dist) * k;
@@ -697,8 +704,19 @@ async function iniciar() {
     atualizarEixos();
     const alvo = new THREE.Vector3(j.x, j.y + 1.2, j.z);
     alvoCam.lerp(alvo, suave ? 1 - Math.exp(-dt * 10) : 1);
+    // camera nao atravessa a geometria: raio do alvo ate a posicao desejada contra a colisao; se bater, aproxima (com folga de
+    // 0,35 m, minimo 1,2 m); encurta rapido e volta devagar (suavizacao). O original nao foi lido (PROVISORIO).
     const h = cam.dist * Math.cos(cam.pitch), v = cam.dist * Math.sin(cam.pitch);
-    camera.position.set(alvoCam.x - fwd.x * h, alvoCam.y + v, alvoCam.z - fwd.z * h);
+    const dx = -fwd.x * h, dy = v, dz = -fwd.z * h, comp = Math.hypot(dx, dy, dz) || 1;
+    let alvoFrac = 1;
+    if (!cam.semColisao) {
+      const t = gradeCamera.raio(alvoCam.x, alvoCam.y, alvoCam.z, dx / comp, dy / comp, dz / comp, comp + CAM_FOLGA_M);
+      if (t !== null) alvoFrac = Math.max(Math.min(1, CAM_MIN_M / comp), (t - CAM_FOLGA_M) / comp);
+    }
+    cam.frac = cam.frac ?? 1;
+    cam.frac += (alvoFrac - cam.frac) * (suave ? 1 - Math.exp(-dt * (alvoFrac < cam.frac ? 18 : 2)) : 1);
+    estado({ camera: { ...(window.__CEW_ESTADO?.camera || {}), distancia_efetiva: +(comp * cam.frac).toFixed(2), distancia_pedida: +comp.toFixed(2) } });
+    camera.position.set(alvoCam.x + dx * cam.frac, alvoCam.y + dy * cam.frac, alvoCam.z + dz * cam.frac);
     camera.lookAt(alvoCam);
   };
   estado({ camera: { zona: null, zonas: zonas.length } });
@@ -792,6 +810,9 @@ async function iniciar() {
     // gancho de teste: so para posicionar sem depender de tempo (skill 10, passo 5)
     posicionar(x, y, z) { Object.assign(j, { x, y, z, vx: 0, vy: 0, vz: 0, noChao: false }); },
     chao: (x, yTopo, z) => mundo.chao(x, yTopo, z),
+    raioCamera: (ox, oy, oz, dx, dy, dz, d) => gradeCamera.raio(ox, oy, oz, dx, dy, dz, d),
+    zonas: () => zonas.map((z) => ({ id: z.id, pedaco: z.pedaco, centro: z.centro.toArray(), m: z.m.toArray(), yaw_graus: z.yaw_graus, pitch_graus: z.pitch_graus })),
+    camera: () => ({ frac: cam.frac, dist: cam.dist, yaw: cam.yaw, pitch: cam.pitch, pos: camera.position.toArray(), zona: cam.zona ? `${cam.zona.pedaco}#${cam.zona.id}` : null }),
     // area mortal: ponto (x, y, z) sobre o triangulo mortal horizontal mais proximo do Crash (y = altura da superficie)
     pontoMortal(tipo = 'afogar') {
       let melhor = null, dm = Infinity;

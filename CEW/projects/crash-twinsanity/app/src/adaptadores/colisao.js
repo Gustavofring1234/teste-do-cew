@@ -76,6 +76,23 @@ export function criarColisao(tri, { celula = 2 } = {}) {
       }
       return melhor;
     },
+    // primeiro triangulo (qualquer inclinacao) atingido pelo raio (o + t*d, |d| = 1) ate maxDist: distancia ou null (camera)
+    raio(ox, oy, oz, dx, dy, dz, maxDist) {
+      const vistos = new Set();
+      let melhor = null;
+      const passos = Math.max(1, Math.ceil(maxDist / (celula * 0.5)));
+      for (let k = 0; k <= passos; k++) {
+        const px = ox + dx * maxDist * (k / passos), pz = oz + dz * maxDist * (k / passos);
+        if (fora(px, pz)) continue;
+        for (const i of grade[cj(pz) * cols + ci(px)]) {
+          if (vistos.has(i)) continue;
+          vistos.add(i);
+          const t = raioTri(i, ox, oy, oz, dx, dy, dz);
+          if (t >= 0 && t <= maxDist && (melhor === null || t < melhor)) melhor = t;
+        }
+      }
+      return melhor;
+    },
     // parede (superficie quase vertical) no segmento horizontal de (x,y,z) ate dist na direcao (dx, dz)
     parede(x, y, z, dx, dz, dist) {
       const vistos = new Set();
