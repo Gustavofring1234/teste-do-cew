@@ -2,8 +2,9 @@
 // Usa as constantes publicadas em web/dados/configuracoes.json e um mundo simples (chao plano + uma parede).
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import { darAku, DURACAO_INVENCIVEL_S } from '../src/nucleo/jogador.js';
 import { criarJogador, passoJogador, aplicarZonaMorta, quicarJogador, ferirJogador, faseMorte, duracaoMorte, matarJogador } from '../src/nucleo/jogador.js';
-import { passoCaixas, tipoDaCaixa, GRAVIDADE_QUIQUE, mundoComCaixas } from '../src/nucleo/caixas.js';
+import { passoCaixas, tipoDaCaixa, GRAVIDADE_QUIQUE, mundoComCaixas, marcarOrdem, restaurarDepoisDe } from '../src/nucleo/caixas.js';
 import { indexarSons, escolherSons, volumePorDistancia } from '../src/nucleo/sons.js';
 import { BIPES_TNT_S } from '../src/nucleo/caixas.js';
 import { criarColisao } from '../src/adaptadores/colisao.js';
@@ -344,6 +345,29 @@ caso('caixas solidas: correr contra a caixa de ferro para nela; cai em cima e fi
     passoJogador(c, {}, dt, mb);
   }
   assert.equal(quicou, true); assert.equal(basica.quebrada, true); assert.ok(c.vy > 0);
+});
+
+caso('Aku Aku: cada mascara absorve um dano; a 3a da invencibilidade temporaria e depois volta a 2', () => {
+  const j = criarJogador({ x: 0, y: 0, z: 0 }, cfg);
+  darAku(j); assert.equal(j.aku, 1);
+  ferirJogador(j); assert.equal(j.aku, 0); assert.equal(j.akuAbsorvidos, 1); assert.ok(!j.morrendo);
+  darAku(j, 3); assert.equal(j.aku, 3); assert.equal(j.invencivel, DURACAO_INVENCIVEL_S);
+  j.invulneravel = 0; ferirJogador(j); assert.equal(j.aku, 3);
+  rodar(j, {}, DURACAO_INVENCIVEL_S + 0.1);
+  assert.equal(j.invencivel, 0); assert.equal(j.aku, 2);
+});
+
+caso('checkpoint: a caixa de checkpoint abre no giro/pulo; ao reaparecer voltam so as caixas quebradas depois dela', () => {
+  assert.equal(tipoDaCaixa('CHECKPOINTCRATE'), 'checkpoint');
+  const j = criarJogador({ x: 0, y: 0, z: 0 }, cfg);
+  const antes = caixa('basica', 0, 0), ck = caixa('checkpoint', 0, 0), depois = caixa('basica', 0, 0);
+  j.giro = 0.3;
+  marcarOrdem(passoCaixas([antes], j, dt, () => 0));
+  const ev = passoCaixas([ck], j, dt, () => 0); const ordem = marcarOrdem(ev);
+  assert.equal(ev.checkpoint, ck); assert.equal(ev.frutas, 0);
+  marcarOrdem(passoCaixas([depois], j, dt, () => 0));
+  const voltaram = restaurarDepoisDe([antes, ck, depois], ordem);
+  assert.deepEqual(voltaram, [depois]); assert.equal(antes.quebrada, true); assert.equal(ck.quebrada, true); assert.equal(depois.quebrada, false);
 });
 
 console.log(`\n${ok} casos aprovados`);

@@ -7,8 +7,8 @@ import { carregarManifesto, estado, pronto, Audio } from './manifesto.js';
 import { CORES } from './cena.js';
 import { criarInterface } from './interface.js';
 import { criarLacoFixo } from './nucleo/laco.js';
-import { criarJogador, passoJogador, resumoJogador, ferirJogador, quicarJogador, faseMorte } from './nucleo/jogador.js';
-import { passoCaixas, tipoDaCaixa, TIPOS_CAIXA, GRAVIDADE_QUIQUE, mundoComCaixas } from './nucleo/caixas.js';
+import { criarJogador, passoJogador, resumoJogador, ferirJogador, quicarJogador, faseMorte, darAku } from './nucleo/jogador.js';
+import { passoCaixas, tipoDaCaixa, TIPOS_CAIXA, GRAVIDADE_QUIQUE, mundoComCaixas, marcarOrdem, restaurarDepoisDe } from './nucleo/caixas.js';
 import { criarMaquina, passoMaquina, movimentoAtivo, scriptFolha, caminhoDe, tocarSlot } from './nucleo/maquina.js';
 import { particulasDoScript, emitir, passoParticulas, corDe, indiceDoComando } from './nucleo/particulas.js';
 import { indexarSons, escolherSons, volumePorDistancia } from './nucleo/sons.js';
@@ -761,7 +761,7 @@ async function iniciar() {
       if (e.tipo_original === 'CRASH' || e.categoria === 'jogador') return;   // o Crash nasce so na raiz
       if (['som', 'gatilho', 'camera', 'regiao', 'luz'].includes(e.categoria)) return;
       const pos = pVec.set(...e.posicao_m).applyMatrix4(M).clone();
-      if (/CHECKPOINT/.test(e.tipo_original || '')) checkpoints.push(pos);
+      if (/CHECKPOINT/.test(e.tipo_original || '') && !/CRATE/.test(e.tipo_original || '')) checkpoints.push(pos);   // a caixa de checkpoint salva ao quebrar
       const ehItem = e.categoria === 'item';
       let m = await modeloDoObjeto(vinculos, e.propriedades?.objeto_id).catch((err) => { console.warn(err); return null; });
       if (m) {
@@ -784,7 +784,7 @@ async function iniciar() {
       }
       cena.add(m);
       instanciadas++;
-      const tipoCx = ehItem ? tipoDaCaixa(e.tipo_original || '') : null;
+      const tipoCx = ehItem || /CHECKPOINTCRATE/.test(e.tipo_original || '') ? tipoDaCaixa(e.tipo_original || '') : null;   // a caixa de checkpoint vem como 'spawn'
       if (tipoCx) {
         m.updateMatrixWorld(true);
         const bx = new THREE.Box3().setFromObject(m);
@@ -1044,6 +1044,69 @@ async function iniciar() {
   };
   if (params.has('direto')) ui.cartao(); else { pausado = true; ui.abrir('telaTitulo', opcao); }
 
+  // --- caixa de checkpoint (COM_CHECKPOINT_CRATE_OPEN: DoSound slot 1 -> id 23, DoAnim slot 5 = anim 15 da caixa, cmd 117
+  // [10,0; 0,8] nao decodificado): salva o checkpoint ao abrir; a caixa "abre" (sobe e some em 0,8 s) e o texto CHECKPOINT
+  // aparece por 2 s (PROVISORIO: a anim 15 e o icone "C" nao estao no modelo rigido convertido; o texto do original nao foi
+  // achado). Ao reaparecer, as caixas quebradas depois do checkpoint voltam (restaurarDepoisDe).
+  let ordemCheckpoint = 0, checkpointsSalvos = 0, cenaCheckpoint = null;
+  const avisoCk = document.createElement('div');
+  Object.assign(avisoCk.style, { position: 'fixed', left: '50%', top: '22%', transform: 'translateX(-50%)', font: 'bold 42px sans-serif',
+    color: '#ffe36b', textShadow: '0 0 8px #000, 2px 2px 0 #000', letterSpacing: '4px', pointerEvents: 'none', opacity: '0', transition: 'opacity .25s' });
+  avisoCk.textContent = 'CHECKPOINT';
+  document.body.appendChild(avisoCk);
+  const salvarCheckpoint = (c) => {
+    j.checkpoint = { x: c.x, y: c.y + 0.5, z: c.z, guinada: j.guinada };
+    ordemCheckpoint = c.ordem ?? 0;
+    checkpointsSalvos++;
+    cenaCheckpoint = { c, t: 0, y0: c.m.position.y };
+    avisoCk.style.opacity = '1';
+    estado({ checkpoint: { salvos: checkpointsSalvos, x: c.x, y: c.y, z: c.z, cena: 'COM_CHECKPOINT_CRATE_OPEN' } });
+  };
+  const atualizarCheckpoint = (dt) => {
+    if (!cenaCheckpoint) return;
+    const k = cenaCheckpoint, m = k.c.m;
+    k.t += dt;
+    if (k.t < 0.8) { m.position.y = k.y0 + k.t * 1.2; m.scale.setScalar(1 + k.t * 0.4); m.rotation.y += dt * 8; }
+    else if (m.visible) { m.visible = false; m.position.y = k.y0; m.scale.setScalar(1); }
+    if (k.t > 2) { avisoCk.style.opacity = '0'; cenaCheckpoint = null; }
+  };
+  let morriaAntes = false, caixasVoltaram = 0;
+  const aoReaparecer = () => {
+    const v = restaurarDepoisDe(caixas, ordemCheckpoint);
+    for (const c of v) { c.m.visible = true; if (TIPOS_CAIXA[c.tipo].conta) placar.caixas = Math.max(0, placar.caixas - 1); }
+    caixasVoltaram += v.length;
+  };
+
+  // --- Aku Aku (objeto AKUMASK 348: modelo rigido 98330d7f; script COM_AKUMASK_DEFAULT so chama os nativos 645/655; sons do
+  // objeto: slots 0/2/4 = id 59 (1,8 s, a fala "ooga booga") e 1/3/6 = id 200 (0,86 s)). Flutua atras/ao lado do Crash com
+  // balanco; 2 mascaras = brilho (CRYSSPARKLE); 3 = invencivel 20 s, a mascara cobre o rosto e fica dourada. Ao absorver um
+  // dano: som 200, particulas e pisca. PROVISORIO: posicao, balanco, efeitos por nivel e a escolha 59 = pegar / 200 = proteger.
+  const akuModelo = await modeloDoObjeto(vinculosRaiz, 348).catch(() => null);
+  const aku = { m: akuModelo, pos: new THREE.Vector3(j.x, j.y + 1.3, j.z), t: 0, pisca: 0, absorvidos: 0, faisca: 0 };
+  if (akuModelo) { akuModelo.visible = false; cena.add(akuModelo); }
+  const sonsAku = (scriptsFase['348'] || {}).sons_slots || [];
+  const somAku = (slot) => { const id = sonsAku[slot]; if (id != null && id >= 0) tocarSons([{ id, volume: 1, variacao: 0 }], sonsFase); };
+  const akuPegou = () => { somAku(0); aku.pisca = 0.4; soltarParticulas(9, { x: j.x, y: j.y + 0.8, z: j.z }); estado({ aku: { pegou: (j.akuPegos || 0) } }); };
+  const atualizarAku = (dt) => {
+    if (!aku.m) return;
+    if ((j.akuAbsorvidos || 0) > aku.absorvidos) { aku.absorvidos = j.akuAbsorvidos; somAku(1); aku.pisca = 0.8; soltarParticulas(127, aku.pos); }
+    aku.t += dt; aku.pisca = Math.max(0, aku.pisca - dt);
+    const nivel = j.aku || 0, inv = (j.invencivel || 0) > 0;
+    aku.m.visible = (nivel > 0 || aku.pisca > 0) && !(aku.pisca > 0 && Math.floor(aku.pisca * 16) % 2 === 1) && !j.morrendo;
+    if (!aku.m.visible && nivel === 0) return;
+    const g = j.guinada || 0, sg = Math.sin(g), cg = Math.cos(g);
+    // local (lado, altura, frente): atras e a direita do Crash; invencivel = na frente do rosto
+    const [lx, ly, lz] = inv ? [0, 0.95, 0.35] : [-0.55, 1.35 + 0.1 * Math.sin(aku.t * 2.5), -0.5];
+    const alvo = new THREE.Vector3(j.x + lx * cg + lz * sg, j.y + ly, j.z - lx * sg + lz * cg);
+    aku.pos.lerp(alvo, 1 - Math.exp(-(inv ? 20 : 6) * dt));
+    aku.m.position.copy(aku.pos);
+    aku.m.rotation.set(0, g + 0.25 * Math.sin(aku.t * 1.3), 0.12 * Math.sin(aku.t * 2));
+    aku.m.scale.setScalar(nivel >= 2 ? 1.15 : 1);
+    aku.m.traverse((o) => { if (o.isMesh) o.material.color?.setRGB(...(inv ? [1.4, 1.15, 0.5] : [1, 1, 1])); });
+    aku.faisca -= dt;
+    if (nivel >= 2 && aku.faisca <= 0) { aku.faisca = inv ? 0.08 : 0.3; soltarParticulas(9, { x: aku.pos.x, y: aku.pos.y - 0.5, z: aku.pos.z }); }
+  };
+
   let entradaTeste = null;
   const mundoJogador = new URLSearchParams(location.search).get('caixas_solidas') === '0' ? mundo : mundoComCaixas(mundo, caixas);
   const laco = criarLacoFixo(cfg.laco_hz, (dt) => {
@@ -1064,17 +1127,20 @@ async function iniciar() {
     const ev = passoCaixas(caixas, j, dt);
     for (const c of ev.pisou) tocarScript(c.sons, c.tabelaSons, /_LANDED_ON$/);
     for (const c of ev.bipes) tocarScript(c.sons, c.tabelaSons, /_COUNTDOWN$/);
-    for (const c of ev.quebrou) tocarScript(c.sons, c.tabelaSons, c.tipo === 'tnt' || c.tipo === 'nitro' ? /_EXPLODE$/ : /_CRATE_BREAK$/);
+    marcarOrdem(ev);
+    for (const c of ev.quebrou) tocarScript(c.sons, c.tabelaSons, c.tipo === 'checkpoint' ? 'COM_CHECKPOINT_CRATE_OPEN' : c.tipo === 'tnt' || c.tipo === 'nitro' ? /_EXPLODE$/ : /_CRATE_BREAK$/);
+    if (ev.checkpoint) salvarCheckpoint(ev.checkpoint);
     for (const c of ev.quebrou) {
       const pc = { x: c.x, y: c.y, z: c.z };
+      if (c.tipo === 'checkpoint') continue;   // COM_CHECKPOINT_CRATE_OPEN nao tem DoParticle
       if (c.tipo === 'tnt') particulasScript(c.scripts, /_EXPLODE$/, pc, [1, 13]);
       else if (c.tipo === 'nitro') particulasScript(c.scripts, /_EXPLODE$/, pc, [2]);
       else particulasScript(c.scripts, /_CRATE_BREAK$/, pc, [0]);
     }
-    for (const c of ev.quebrou) { c.m.visible = false; if (TIPOS_CAIXA[c.tipo].conta) placar.caixas++; pontos++; }
+    for (const c of ev.quebrou) { if (c.tipo !== 'checkpoint') c.m.visible = false; if (TIPOS_CAIXA[c.tipo].conta) placar.caixas++; pontos++; }
     somarFrutas(ev.frutas);
     placar.vidas += ev.vidas;
-    if (ev.aku) j.aku = Math.min(3, (j.aku || 0) + ev.aku);
+    if (ev.aku && darAku(j, ev.aku)) akuPegou();
     if (ev.quique) quicarJogador(j, ev.quique, GRAVIDADE_QUIQUE);
     for (const e of ev.explosoes) mostrarExplosao(e);
     if (ev.ferir) ferirJogador(j, 'explosao');
@@ -1115,6 +1181,9 @@ async function iniciar() {
     // gancho de teste: so para posicionar sem depender de tempo (skill 10, passo 5)
     posicionar(x, y, z) { Object.assign(j, { x, y, z, vx: 0, vy: 0, vz: 0, noChao: false }); },
     entrada(d) { entradaTeste = d ? { x: d.x, z: d.z } : null; },
+    aku: () => ({ nivel: j.aku || 0, visivel: !!aku.m?.visible, modelo: !!aku.m, x: aku.pos.x, y: aku.pos.y, z: aku.pos.z, invencivel: j.invencivel || 0, absorvidos: aku.absorvidos }),
+    darAku: (n = 1) => { if (darAku(j, n)) akuPegou(); return j.aku; },
+    checkpoint: () => ({ ...j.checkpoint, salvos: checkpointsSalvos, ordem: ordemCheckpoint, cena: !!cenaCheckpoint, voltaram: caixasVoltaram }),
     sombras: () => ({ total: sombras.length, crash: sombraCrash ? { partes: sombraCrash.partes.length, visiveis: sombraCrash.partes.filter((q) => q.mesh.visible).length,
       y: sombraCrash.partes[0]?.mesh.position.y ?? null, opacidade: sombraCrash.partes[0]?.mesh.material.opacity ?? null } : null,
       visiveis: sombras.reduce((n, s) => n + s.partes.filter((q) => q.mesh.visible).length, 0) }),
@@ -1185,6 +1254,10 @@ async function iniciar() {
       atualizarCriaturas(dtQuadro);
       atualizarParticulas(dtQuadro);
       atualizarSombras();
+      atualizarAku(dtQuadro);
+      atualizarCheckpoint(dtQuadro);
+      if (morriaAntes && !j.morrendo) aoReaparecer();
+      morriaAntes = !!j.morrendo;
     }
     ultimo = agora;
     corpo.position.set(j.x, j.y + subidaY, j.z);

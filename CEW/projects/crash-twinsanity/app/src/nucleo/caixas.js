@@ -23,6 +23,8 @@ export const TIPOS_CAIXA = Object.freeze({
   reforcada:   { giro: false, pulo: false, conta: false },                      // so com golpe forte (nao implementado)
   tnt:         { giro: 'explode', pulo: 'contagem', quique_m: 1.6, contagem_s: 3.0, conta: true },
   nitro:       { toque: 'explode', conta: true },
+  // checkpoint (COM_CHECKPOINT_CRATE_OPEN nos slots 1-10: qualquer toque abre; sem quique nem frutas): salva o checkpoint
+  checkpoint:  { giro: true, pulo: true, checkpoint: true, conta: true },
 });
 
 export const GRAVIDADE_QUIQUE = 50;      // cmd 523, 1o argumento (0x42480004 -> 50,0)
@@ -34,7 +36,8 @@ export const BIPES_TNT_S = Object.freeze([0, 1, 1.5, 2, 2.25, 2.5, 2.75]);
 export function tipoDaCaixa(nome = '') {
   const n = nome.toUpperCase();
   if (!/CRATE/.test(n)) return null;
-  if (/CHECKPOINT|LEVELCRATE|AMMO|DETONATOR|SWITCH/.test(n)) return null;   // tratados a parte ou nao implementados
+  if (/CHECKPOINT/.test(n)) return 'checkpoint';
+  if (/LEVELCRATE|AMMO|DETONATOR|SWITCH/.test(n)) return null;   // tratados a parte ou nao implementados
   if (/NITRO/.test(n)) return 'nitro';
   if (/TNT/.test(n)) return 'tnt';
   if (/IRONSPRING/.test(n)) return 'mola_ferro';
@@ -49,10 +52,24 @@ export function tipoDaCaixa(nome = '') {
 
 const sortear = ([a, b], rnd) => a + Math.floor(rnd() * (b - a + 1));
 
+// Checkpoint: as caixas quebradas depois do ultimo checkpoint voltam ao reaparecer; as de antes continuam quebradas.
+// quebrada guarda a ordem (c.ordem) e o checkpoint guarda a ordem do momento (PROVISORIO: regra dos Crash anteriores).
+let ordemQuebra = 0;
+export function marcarOrdem(ev) { for (const c of ev.quebrou) c.ordem = ++ordemQuebra; return ordemQuebra; }
+export function restaurarDepoisDe(caixas, ordemCheckpoint) {
+  const voltaram = [];
+  for (const c of caixas) {
+    if (!c.quebrada || (c.ordem ?? 0) <= ordemCheckpoint) continue;
+    Object.assign(c, { quebrada: false, contagem: null, bipesDados: 0, ordem: undefined });
+    voltaram.push(c);
+  }
+  return voltaram;
+}
+
 // caixas: [{ tipo, x, y (base), z, altura, quebrada, contagem }]; j: jogador do nucleo.
 // Retorna eventos: { quebrou: [...], pisou: [caixas pisadas], bipes: [caixas TNT que bipam], frutas, vidas, aku, quique: altura|null, explosoes: [{x,y,z}], ferir: bool }
 export function passoCaixas(caixas, j, dt, rnd = Math.random) {
-  const ev = { quebrou: [], pisou: [], bipes: [], frutas: 0, vidas: 0, aku: 0, quique: null, explosoes: [], ferir: false };
+  const ev = { quebrou: [], pisou: [], bipes: [], frutas: 0, vidas: 0, aku: 0, quique: null, explosoes: [], ferir: false, checkpoint: null };
   const quebrar = (c) => {
     if (c.quebrada) return;
     c.quebrada = true;
@@ -61,6 +78,7 @@ export function passoCaixas(caixas, j, dt, rnd = Math.random) {
     if (t.frutas) ev.frutas += sortear(t.frutas, rnd);
     if (t.vida) ev.vidas += t.vida;
     if (t.aku) ev.aku += t.aku;
+    if (t.checkpoint) ev.checkpoint = c;
   };
   const explodir = (c) => {
     if (c.quebrada) return;

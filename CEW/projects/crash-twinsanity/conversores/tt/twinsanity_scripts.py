@@ -366,6 +366,12 @@ def scripts_da_fase(fase: bytes, default: bytes | None = None) -> dict:
             cod = _secoes(_secoes(b)[10])
             fontes.append((_secoes(cod[0]), _secoes(cod[1])))
     objetos = {}
+    # os scripts da fase completam os globais: um objeto da fase (ex.: act_CHECKPOINTCRATE da praia) aponta scripts que so
+    # existem no Default.rm2 - antes ele sobrescrevia o objeto global com uma lista vazia
+    todos: dict = {}
+    for i, (objs, scr) in enumerate(fontes):
+        todos.update(scr)
+        fontes[i] = (objs, dict(todos))
     for objs, scr in fontes:
         for oid, x in objs.items():
             lo = listas_objeto(x)

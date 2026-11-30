@@ -795,3 +795,33 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
 - Proximas pendencias (nao feitas nesta rodada): musica de fundo (vinculo fase -> faixa: so a string "Crash6\Music" e "%s.mb" no
   SLUS, sem referencia direta achada), interruptores/detonador, golpe forte (slots 2/7), ordem de avaliacao dos corpos (1o vs
   ultimo verdadeiro) e o grafo de navegacao das criaturas (alvo 252 sem rota).
+
+### Atualizacao 28 — Aku Aku (mascara que segue o Crash)
+- **Correcao no conversor de scripts**: um objeto da fase que aponta scripts que so existem no Default.rm2 (act_CHECKPOINTCRATE,
+  act_AKUAKUCRATE da praia) sobrescrevia o objeto global com lista vazia; agora os scripts da fase completam os globais (13 JSON
+  regenerados: a caixa de Aku Aku tem COM_AKUAKU_CRATE_BREAK/LANDEDON, a de checkpoint COM_CHECKPOINT_CRATE_*).
+- **Dados do original**: caixa AKUAKU = cmd 8 (dar item, 0,75) + DoSound slot 1 (id 21) ao quebrar; pulo em cima tambem da o item e
+  quica (523). Objeto **AKUMASK (348)**: modelo rigido 98330d7f (o mesmo nos 3 niveis: nao ha outro objeto/modelo de Aku na praia,
+  pier ou hubs), script COM_AKUMASK_DEFAULT so chama os comandos nativos 645 e 655 (seguir o Crash / aparencia = codigo nativo,
+  nao lido), sons do objeto: slots 0/2/4 = id 59 (1,8 s - a fala, "ooga booga") e 1/3/6 = id 200 (0,86 s).
+- Nucleo (`jogador.js`): `darAku(j, n)` ate 3; a 3a da **invencibilidade de 20 s** (`j.invencivel`; ferir nao tem efeito) e ao
+  acabar volta a 2 mascaras; cada mascara absorve um dano (`akuAbsorvidos`) com 1,5 s sem dano.
+- Jogo: a mascara flutua atras e a direita do Crash com balanco (segue com suavizacao); 2 mascaras = maior e com brilho
+  (CRYSSPARKLE); 3 = na frente do rosto, dourada, brilho continuo; pegar = som 59 + brilho; absorver = som 200, particula de impacto
+  e pisca (some quando chega a 0). `__CEW_TESTE.aku()/darAku()`.
+- PROVISORIO: posicao/balanco, efeitos por nivel, duracao da invencibilidade (sem musica: a faixa do Aku nao foi ligada), a
+  escolha 59 = pegar / 200 = proteger.
+
+### Atualizacao 29 — caixa de checkpoint e cena
+- A caixa de checkpoint vem como categoria 'spawn' na cena; agora e uma caixa (`tipoDaCaixa` -> 'checkpoint'): os slots 1-10 sao
+  todos COM_CHECKPOINT_CRATE_OPEN (qualquer toque: giro, pulo em cima...), sem quique nem frutas; conta no total de caixas.
+- COM_CHECKPOINT_CRATE_OPEN: DoSound slot 1 (id 23, 1,1 s), DoAnim slot 5 = anim 15 do objeto, cmd 117 [10,0; 0,8] (nao
+  decodificado), sem DoParticle. No jogo: salva o checkpoint na caixa, toca o som 23, a caixa "abre" (sobe, gira e some em 0,8 s) e
+  o texto CHECKPOINT aparece 2 s (PROVISORIO: a anim 15 e o icone "C" nao estao no modelo rigido convertido; o texto do original
+  nao foi achado). `estado.checkpoint`, `__CEW_TESTE.checkpoint()`.
+- **Ao reaparecer**, as caixas quebradas depois do ultimo checkpoint voltam (inteiras, sem contagem, descontadas do HUD) e as de
+  antes continuam quebradas (`marcarOrdem`/`restaurarDepoisDe` em `nucleo/caixas.js`; PROVISORIO: regra dos Crash anteriores).
+  O checkpoint por proximidade fica so para objetos CHECKPOINT que nao sao caixa.
+- Testes: nucleo 28 (Aku e checkpoint); Playwright `aku_checkpoint.spec.js` (caixa de Aku -> mascara visivel seguindo o Crash e
+  absorvendo um dano; abrir o checkpoint salva, toca a cena, e apos morrer a basica quebrada depois volta e o Crash reaparece na caixa).
+- Suite (--workers=1): 20 aprovados, 2 fixme, 1 falha em sons.spec (espera do som da quebra; nao investigada, interrompido a pedido do usuario).

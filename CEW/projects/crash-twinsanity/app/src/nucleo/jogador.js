@@ -99,6 +99,8 @@ export function passoJogador(j, entrada, dt, mundo) {
   if (entrada.girar && j.giro <= 0) { j.giro = c.duracao_giro_s; j.giros++; }
   if (j.giro > 0) j.giro = Math.max(0, j.giro - dt);
   if (j.invulneravel > 0) j.invulneravel = Math.max(0, j.invulneravel - dt);
+  // invencibilidade das 3 mascaras: ao acabar volta a 2 mascaras (PROVISORIO, como nos Crash anteriores)
+  if (j.invencivel > 0) { j.invencivel = Math.max(0, j.invencivel - dt); if (j.invencivel === 0) j.aku = Math.min(j.aku || 0, 2); }
 
   // pulo (FUN_001489d0, parametros da instancia act_CRASH): do chao = tipo 2 (13 m/s, g 37,6 ate o topo e 57,9
   // depois); apertar de novo no ar = pulo duplo, tipo 4 (16 m/s, g 64 / 73), uma vez por salto
@@ -205,10 +207,21 @@ export function quicarJogador(j, altura, gravidade) {
 // Mascara Aku Aku (caixa AKUAKU, cmd 8): cada uma absorve um dano e da 1,5 s sem dano (PROVISORIO).
 export function ferirJogador(j, causa = 'criatura') {
   if (j.morrendo) return false;
-  if ((j.invulneravel || 0) > 0) return false;
-  if ((j.aku || 0) > 0) { j.aku--; j.invulneravel = 1.5; return false; }
+  if ((j.invulneravel || 0) > 0 || (j.invencivel || 0) > 0) return false;
+  if ((j.aku || 0) > 0) { j.aku--; j.invulneravel = 1.5; j.akuAbsorvidos = (j.akuAbsorvidos || 0) + 1; return false; }
   matarJogador(j, causa);
   return true;
+}
+
+// Aku Aku (caixa AKUAKU: cmd 8 = dar item; ate 3 mascaras). A 3a da invencibilidade temporaria (PROVISORIO: 20 s; a
+// duracao e o efeito do original sao codigo nativo - o script COM_AKUMASK_DEFAULT so chama os comandos 645/655).
+export const DURACAO_INVENCIVEL_S = 20;
+export function darAku(j, n = 1) {
+  const antes = j.aku || 0;
+  j.aku = Math.min(3, antes + n);
+  if (j.aku === 3 && antes < 3) j.invencivel = DURACAO_INVENCIVEL_S;
+  j.akuPegos = (j.akuPegos || 0) + (j.aku - antes);
+  return j.aku - antes;
 }
 
 // Resumo para window.__CEW_ESTADO (o que os testes de marco observam).
@@ -216,5 +229,5 @@ export function resumoJogador(j) {
   const r = (v) => Math.round(v * 1000) / 1000;
   return { x: r(j.x), y: r(j.y), z: r(j.z), vy: r(j.vy), guinada: r(j.guinada), noChao: j.noChao, estado: j.estado,
     mortes: j.mortes || 0, mortesPorCausa: j.mortesPorCausa || {}, causaMorte: j.causaMorte || null, morrendo: j.morrendo ? { causa: j.morrendo.causa, cena: j.morrendo.cena, t: r(j.morrendo.t), dur: r(j.morrendo.dur), fase: faseMorte(j.morrendo).fase } : null,
-    pulos: j.pulos, pulosDuplos: j.pulosDuplos || 0, danos: j.danos || 0, aku: j.aku || 0, quiques: j.quiques || 0, tipoPulo: j.tipoPulo || null, giros: j.giros, quedas: j.quedas, colisoes: j.colisoes || 0 };
+    pulos: j.pulos, pulosDuplos: j.pulosDuplos || 0, danos: j.danos || 0, aku: j.aku || 0, invencivel: Math.round((j.invencivel || 0) * 100) / 100, akuAbsorvidos: j.akuAbsorvidos || 0, quiques: j.quiques || 0, tipoPulo: j.tipoPulo || null, giros: j.giros, quedas: j.quedas, colisoes: j.colisoes || 0 };
 }
