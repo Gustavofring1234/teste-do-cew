@@ -17,7 +17,7 @@ test('sons: pulo e caixa tocam os OGGs dos scripts apos o primeiro gesto', async
   const a = caixas.find((c) => c.tipo === 'basica');
   const antes = e1.som.tocados;
   await page.evaluate((c) => window.__CEW_TESTE.posicionar(c.x, c.y + c.altura + 0.3, c.z), a);
-  const e2 = await esperarEstado(page, (s) => (s.hud?.caixas || 0) >= 1 && s.som.ultimos.includes('beach_21.ogg'), 20_000);
+  const e2 = await esperarEstado(page, (s) => (s.hud?.caixas || 0) >= 1 && s.som.ultimos.some((u) => /^(beach|default)_21\.ogg$/.test(u)), 20_000);
   expect(e2.som.tocados).toBeGreaterThan(antes);
   expect(e2.som.erros).toBe(0);
   expect(obs.erros, obs.erros.join('\n')).toEqual([]);

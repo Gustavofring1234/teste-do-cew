@@ -667,3 +667,93 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   de ocio/corrida ativos no mixer (nenhum anim_14/654/1206) e o Crash anda com a tecla W.
 - Nota: pelo modelo "1o corpo cujo teste vale" (ver Atualizacao 22), o estado 0 de COM_CRASH_DEFAULT_DEATH (primeiro corpo = Else)
   sempre cairia no ramo generico (sub-script 25); os outros ramos (653/654, 1206, estado 11) podem ser codigo morto.
+
+### Atualizacao 22 — maquina de estados real das criaturas (interpretador dos scripts) e inimigos que morrem/recuam
+- **Interpretador** `app/src/nucleo/maquina.js` (testado em Node, dados reais de `dados/scripts/beach.json` campo `maquina`):
+  execucao = script + estado + tempo; o estado roda o sub-script do campo `s` como filho e o pai segue quando ele termina;
+  corpos testados em ordem (o Else, cond 2, so se nenhum outro valer); o 1o que vale executa os comandos e vai ao destino.
+  Bloco de movimento tipo 0 = temporizador do estado (1 float = s, 2 = sorteio min..max); "Next" (0) espera o temporizador,
+  o filho terminar e, em estado com movimento, chegar ao alvo. Estado terminal = sem corpos, sem sub-script e sem movimento;
+  estado so com movimento termina ao chegar; estado so com sub-script termina com ele.
+- **Descoberta**: nos scripts da familia CREATURE_BASIC (macaco) o campo `s` do estado e um **SLOT do objeto**, nao o id
+  (ECOLOGY_IDLE estado 12 -> slot 21 = IDLE_WANDER; o id global 21 e COM_CRASH_FALLING_DEATH, o que deixava o macaco "morrendo").
+  Slot tem prioridade (< 256). Cmd **124 RunScriptSlot** (args[0] & 0xFF = slot) troca o script em execucao.
+- **DoAnim** (cmd 9): toca 1x (LoopOnce + clamp) quando o estado destino espera AnimationFinished (7) ou tempo restante (58);
+  senao em loop. Os bits de args[0] (0x1ff1/0x2ff2/0x3ff1...) nao separaram loop/1x nos 13 pedacos (contagem no relatorio de
+  trabalho): fica a regra pelo destino (PROVISORIO). SetCounter 68 / ModifyCounter 69 = byte[p] do objeto (conds 91/92).
+- **Condicoes conferidas no executavel** (metodo 5 da vtable, tabela 0x2ecc40): 51 = ultima mensagem recebida (obj+0x8e) == p
+  ha <= intervalo s (FUN_0023cbb0, tempo em obj+0x94); 67 = bit p das **flags da instancia** (*(obj+0x80); 3o u32 depois do id do
+  objeto na instancia: minhoca 0x389b26 bits 19-21, macaco 0x98832e bit 20 = IDLE_PATROL); 14 = byte +0x41 da navegacao
+  (obj+0x124) != 0 -> ha rota; 21 = navegacao tem no de destino; 8 = bit 3 do estado da navegacao (caminho falhou); 52 = byte
+  +0x44 + 1 == p; 56 = bit 0 de obj+0x88; 133 = obj+0x154 != -1 (criado por outro objeto); 138 = distancia^2 ao alvo (gaivota).
+  Modeladas por contexto (PROVISORIO): 13 = alvo nao alcancado, 547/66 = chegou, 9 = distancia^2 a casa, 77 = sempre ha alvo,
+  521/523/522/535 = tipo do toque (giro/deslizar/golpe forte/pulo em cima), 524 falsa (=> ramo da morte), 53/37/147 verdadeiras;
+  55/86/89/46/106 falsas. Com isso nenhuma condicao desconhecida nas 7 criaturas da praia (caranguejo, minhoca, gaivota, macaco,
+  galinha, borboleta, revoada).
+- `twinsanity_scripts.py`: `rotas.instancias` ("camada:id" -> flags, inteiros 16.16, floats e inteiros da instancia); 13 JSON
+  regenerados. O jogo passa flags/int0 da instancia ao contexto (conds 67/47).
+- **Toques por slot (como nas caixas)**: giro encostado -> slot 6, pular em cima (caindo, ate 0,9 m na horizontal) -> slot 5.
+  Caranguejo: HIT_NONRADIUS -> DAMAGED_SPIN (ou JUMPEDON -> KNEEDROP) -> DROP_TOOL -> DEAD_BODYPOP (DoParticle ENEMY_POP1/2)
+  -> DESTROY -> **DestroyMe (cmd 85)**: a criatura some e deixa de ferir/reagir (`criaturas_mortas` no estado). Minhoca: SPUN
+  (recua e volta ao START) e SQUASHLAUNCH (**cmd 523 modo 2 = 10 m**: lanca o Crash), nunca morre. Cmd 523 nas criaturas:
+  modo (args[7] & 0xF) 2 = altura em args[5], 1 = velocidade vertical em args[2] (JUMPEDON 15 m/s -> 2,25 m).
+- Jogo: modo da criatura derivado do script ativo (reacao = ATTACK/CHARGE/SCARED...; golpe = script de toque; morta);
+  dano no Crash so em script de ataque mirando o Crash (cmd 549), encostando sem giro. `__CEW_TESTE.criaturas()` traz script,
+  historico, toque, morta, flags, andou, pontos.
+- Testes: nucleo 22 -> com 4 casos de maquina (caranguejo acorda/ataca 0x48 2,8 m/s; giro mata; minhoca nao morre e lanca 10 m;
+  sub-script por slot do macaco; DoAnim 1x/loop); Playwright `inimigos.spec.js` (caranguejo morre e nao fere; minhoca recua,
+  volta e lanca o Crash) e `criaturas.spec.js`.
+- Corrigido: `sons.spec.js` esperava `beach_21.ogg`; o som da quebra vem da tabela do Default (`default_21.ogg`) quando a caixa
+  esta noutro pedaco. Testes de navegador em paralelo (2 workers) falham por carga: rodar com `--workers=1`.
+
+### Atualizacao 23 — rotas das criaturas no cenario
+- Subsecoes 3 (posicoes, vec4) e 4 (caminhos: u32 n + n x vec4) das camadas do .rm2 -> `rotas.posicoes/caminhos` dos JSON de
+  scripts; a instancia aponta pelos ids de `ligacoes.posicoes/caminhos` (cena: `id_original` "camada:id"). Na praia so a
+  revoada (BIRDCLUMP, caminho 0 com 33 pontos) e a cutscene tem caminho; as 6 minhocas tem 1 posicao (= onde nascem). O
+  CREATURE_SPAWNER aponta 6 posicoes (pontos de surgimento). Caranguejo, galinha, gaivota e macaco nao tem rota ligada: o alvo
+  252 ("ponto de caminho") deles vem da navegacao nativa (obj+0x124, grafo nao achado) -> passeiam ate 4 m de onde nasceram (PROVISORIO).
+- Movimentos (bloco do estado): alvo 248/251 = Crash quando o script mirou nele (cmd 549 em ATTACK/CHARGE/DO_TREE), 252/254/
+  250/1 = proximo ponto da rota (avanca ao chegar), 246 = onde nasceu. Velocidade (PROVISORIO, pelos valores): 0x48/0x68 com
+  2 floats = 1o (caranguejo 2,8/4), com 3+ = 2o (galinha 1,5 passeio / 6 fuga, macaco 10/5/16, gaivota 2); voo 0x50/0x53/0x56 =
+  1o (gaivota 5, borboleta 4, revoada 4), limite 12 m/s; voo sobe/desce ate a altura do ponto. Bloqueado no chao -> cond 8 e
+  proximo ponto. Saltos 0x2a (vertical, gravidade: minhoca 2,5/10 sai do chao, caranguejo BURROW -3/2 afunda) e 0x2f (frente,
+  vertical, gravidade: recuo -2/5 do DAMAGED_SPIN, decolagem da gaivota 8/4/5) aplicados a altura/posicao do modelo.
+- Teste `inimigos.spec.js`: >= 3 criaturas andam sozinhas e a revoada tem os 33 pontos do caminho.
+- Correcao (SetCounter/ModifyCounter): o valor vem **etiquetado** como os floats (FUN_002092d8 decodifica pelos 3 bits baixos):
+  0x8 = 1, 0x40 = 8, 0xfffffff8 = -1 (confere com os limiares 1-4 da cond 92 nos mesmos indices); executor do cmd 68 =
+  metodo 7 da vtable 0x2fed98 (0x2121f8), indice = u16 em cmd+0xc, flag 0x2000000 = sorteio, 0x1000000 = grava nos objetos
+  ligados. Consequencia: o caranguejo da praia (int0 0) passa do INIT (SetCounter 0 = 1) ao **IDLE** (START estado 1: cond 92
+  vem antes da 47) e nao ao ROAM/ATTACK; pelo modelo "1o corpo que vale" ele so passeia/gira. Quem reage ao Crash na praia: galinha
+  (SCARED), gaivota (TAKEOFF), macaco (ECOLOGY_IDLE -> 517). A ordem de avaliacao dos corpos (1o vs ultimo verdadeiro) segue sem
+  prova no executavel (PROVISORIO).
+
+### Atualizacao 24 — colisao do Crash: cilindro contra as paredes, subpassos e quinas
+- `adaptadores/colisao.js` `empurrar(x, yPes, z, r, altura, degrau)`: cilindro do jogador (raio 0,35, de yPes + degrau a yPes +
+  1,1) contra os triangulos de parede (|normal.y| < 0,6) das celulas proximas; 4 alturas de amostra; ponto mais proximo do
+  triangulo (faces, **arestas e quinas**, Ericson 5.1.5) e empurrao no plano XZ ate a distancia r; ate 4 iteracoes (cantos).
+  Paredes mais baixas que o degrau (0,45 m) nao contam (o chao sobe o degrau).
+- `nucleo/jogador.js`: com `mundo.empurrar`, o passo horizontal e dividido em subpassos de no maximo r/2 (9 m/s a 60 Hz = 0,15 m;
+  empurroes/quiques maiores viram varios) e a velocidade contra a normal media do empurrao e cortada (desliza na parede). Sem
+  ele, o raio unico antigo. A grade do jogo ja so tem superficies solidas (flags & 0x40) e as barreiras de carregamento (tipo 27)
+  fechadas; `jogador.colisoes` conta os contatos.
+- Testes: nucleo (9 m/s contra parede fina para a ~r dela; diagonal desliza; 20 m/s com passo 0,33 m nao atravessa; 4 entradas
+  contra a quina de uma coluna 1x1 nao entram; canto em L para a r de cada parede; degrau de 0,3 m sobe). Playwright
+  `colisao.spec.js`: acha uma parede real perto do inicio da praia (`__CEW_TESTE.acharParede`), corre contra ela de frente e a
+  +-35 graus por 2,5 s (`__CEW_TESTE.entrada({x, z})`): nao passa e o segmento partida -> parada nao cruza parede.
+
+### Atualizacao 25 — efeitos de particulas (DoParticle, cmd 10)
+- **Secao 8 do .rm2 = sistemas de particulas**: Default.rm2 = 24 B de cabecalho, u32 versao 0x1e, u32 quantidade (255) e
+  registros de 828 B com nome (16 B); nas fases a secao comeca direto na versao (praia: 4 WATERFALL_MIST). **DoParticle args[0] &
+  0xFF = indice do sistema global**: caixa CRATE_BREAK (0), TNT_BREAK (1), NITRO_BREAK (2), giro do Crash CRASH_SPIN1 (3),
+  WUMPA_PICKUP (5), golpe nas criaturas gen_IMPACT1 (127) + IMPACT_RADIAL1A (37), minhoca WORM1 (183), morte da criatura
+  ENEMY_POP1/2 (210/211), morte generica do Crash DEATH_POOF, nitro EXPLODE_NITRO1A-C. Bits altos (0xfe81....) nao decodificados.
+- `conversores/tt/twinsanity_particulas.py` -> `web/dados/particulas.json`. Campos lidos (hipotese pelos valores, PROVISORIO):
+  u16 @18 = quantidade (caixa 10, TNT 32, ENEMY_POP 20), u16 @26 = vida em quadros (caixa 120 = 2 s), floats @170-200 = 2 cores
+  RGBA (inicio/fim; RGB 0-255, 128 = 1,0 no PS2), floats @812-820 = velocidade por eixo. Forma do emissor, textura, tamanho e
+  gravidade nao decodificados (esfera de velocidades, ponto aditivo de 0,18 m, gravidade -9,8 nos "pedacos").
+- `nucleo/particulas.js` (testado em Node) + `jogo.js` (um THREE.Points de ate 3.000 particulas): caixas (DoParticle do script de
+  quebra; TNT sem script na praia = TNT_BREAK + EXPLODE_1A, PROVISORIO), giro do Crash (COM_CRASH_SPIN), fruta (WUMPA_PICKUP, a
+  fruta da fase nao tem script: PROVISORIO), scripts das criaturas (golpe, morte, minhoca), morte do Crash por criatura
+  (DEATH_POOF) e por explosao (EXPLODE_1A, PROVISORIO). `__CEW_ESTADO.particulas` = {emissoes, vivas, ultimas}.
+- Testes: nucleo (indices/nomes, DoParticle das caixas e da morte, emissao/vida); Playwright `particulas.spec.js` (giro =
+  CRASH_SPIN1, caixa = CRATE_BREAK).

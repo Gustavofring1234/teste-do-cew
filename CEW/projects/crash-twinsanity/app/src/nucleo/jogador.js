@@ -133,19 +133,36 @@ export function passoJogador(j, entrada, dt, mundo) {
     j.vy = Math.max(j.vy + g * dt, -c.velocidade_queda_max_m_s);
   }
 
-  // movimento horizontal com parede: tenta o passo inteiro, depois cada eixo (desliza na parede)
+  // movimento horizontal com parede. Com mundo.empurrar (cilindro do jogador contra os triangulos de parede proximos, faces,
+  // arestas e quinas): subpassos de no maximo metade do raio (a 9 m/s e 60 Hz o passo e 0,15 m; quique/queda podem ser
+  // maiores) e, em cada um, empurrao para fora das paredes + corte da velocidade contra a normal (desliza). Sem ele: o raio
+  // unico antigo (mundo.parede), tenta o passo inteiro e depois cada eixo.
   const meio = j.y + c.altura_jogador_m * 0.5;
-  const mover = (dx, dz) => {
-    const dist = Math.hypot(dx, dz);
-    if (dist === 0) return true;
-    if (mundo.parede && mundo.parede(j.x, meio, j.z, dx / dist, dz / dist, dist + c.raio_jogador_m)) return false;
-    j.x += dx; j.z += dz;
-    return true;
-  };
   const dx = j.vx * dt, dz = j.vz * dt;
-  if (!mover(dx, dz)) {
-    if (!mover(dx, 0)) j.vx = 0;
-    if (!mover(0, dz)) j.vz = 0;
+  if (mundo.empurrar) {
+    const r = c.raio_jogador_m, dist = Math.hypot(dx, dz);
+    const n = Math.max(1, Math.ceil(dist / (r * 0.5)));
+    for (let k = 0; k < n; k++) {
+      const e = mundo.empurrar(j.x + dx / n, j.y, j.z + dz / n, r, c.altura_jogador_m, c.altura_degrau_m);
+      j.x = e.x; j.z = e.z;
+      if (e.colidiu) {
+        const vn = j.vx * e.nx + j.vz * e.nz;
+        if (vn < 0) { j.vx -= vn * e.nx; j.vz -= vn * e.nz; }
+        j.colisoes = (j.colisoes || 0) + 1;
+      }
+    }
+  } else {
+    const mover = (mx, mz) => {
+      const dist = Math.hypot(mx, mz);
+      if (dist === 0) return true;
+      if (mundo.parede && mundo.parede(j.x, meio, j.z, mx / dist, mz / dist, dist + c.raio_jogador_m)) return false;
+      j.x += mx; j.z += mz;
+      return true;
+    };
+    if (!mover(dx, dz)) {
+      if (!mover(dx, 0)) j.vx = 0;
+      if (!mover(0, dz)) j.vz = 0;
+    }
   }
 
   // vertical com chao: procura o chao a partir de um degrau acima dos pes
@@ -199,5 +216,5 @@ export function resumoJogador(j) {
   const r = (v) => Math.round(v * 1000) / 1000;
   return { x: r(j.x), y: r(j.y), z: r(j.z), vy: r(j.vy), guinada: r(j.guinada), noChao: j.noChao, estado: j.estado,
     mortes: j.mortes || 0, mortesPorCausa: j.mortesPorCausa || {}, causaMorte: j.causaMorte || null, morrendo: j.morrendo ? { causa: j.morrendo.causa, cena: j.morrendo.cena, t: r(j.morrendo.t), dur: r(j.morrendo.dur), fase: faseMorte(j.morrendo).fase } : null,
-    pulos: j.pulos, pulosDuplos: j.pulosDuplos || 0, danos: j.danos || 0, aku: j.aku || 0, quiques: j.quiques || 0, tipoPulo: j.tipoPulo || null, giros: j.giros, quedas: j.quedas };
+    pulos: j.pulos, pulosDuplos: j.pulosDuplos || 0, danos: j.danos || 0, aku: j.aku || 0, quiques: j.quiques || 0, tipoPulo: j.tipoPulo || null, giros: j.giros, quedas: j.quedas, colisoes: j.colisoes || 0 };
 }

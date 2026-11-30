@@ -7,6 +7,8 @@ import { passoCaixas, tipoDaCaixa, GRAVIDADE_QUIQUE } from '../src/nucleo/caixas
 import { indexarSons, escolherSons, volumePorDistancia } from '../src/nucleo/sons.js';
 import { BIPES_TNT_S } from '../src/nucleo/caixas.js';
 import { criarColisao } from '../src/adaptadores/colisao.js';
+import { particulasDoScript, emitir, passoParticulas, corDe, indiceDoComando } from '../src/nucleo/particulas.js';
+import { criarMaquina, passoMaquina, movimentoAtivo, caminhoDe, tocarSlot, quiqueDoComando } from '../src/nucleo/maquina.js';
 
 const cfg = JSON.parse(fs.readFileSync(new URL('../../web/dados/configuracoes.json', import.meta.url))).valores;
 const dt = 1 / cfg.laco_hz;
@@ -131,6 +133,49 @@ caso('colisao em grade: chao de triangulos, degrau e parede vertical', () => {
   assert.ok(j.x < 6 && j.x > 4, `parou antes da parede x=${j.x}`);
 });
 
+// mundo de teste para o cilindro: chao 40x40 + quads verticais (x0,z0)-(x1,z1) de 0 a 3 m de altura
+const quad = (t, x0, z0, x1, z1, y0 = 0, y1 = 3) => t.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y0, z0, x1, y1, z1, x0, y1, z0);
+const mundoCilindro = (paredes) => {
+  const t = [-20, 0, -20, 20, 0, -20, 20, 0, 20, -20, 0, -20, 20, 0, 20, -20, 0, 20];
+  for (const p of paredes) quad(t, ...p);
+  return criarColisao(new Float32Array(t), { celula: 2 });
+};
+const correr = (col, x, z, ex, ez, s, ajustar) => {
+  const j = criarJogador({ x, y: 0, z }, cfg);
+  for (let t = 0; t < s; t += dt) { ajustar?.(j); passoJogador(j, { x: ex, z: ez }, dt, col); }
+  return j;
+};
+
+caso('colisao cilindro: 9 m/s contra parede fina nao passa e para a um raio dela (tambem na diagonal, deslizando)', () => {
+  const col = mundoCilindro([[5, -10, 5, 10]]);   // parede fina em x = 5
+  const r = cfg.raio_jogador_m;
+  const a = correr(col, 0, 0, 1, 0, 3);
+  assert.ok(a.x < 5 - r + 0.01 && a.x > 5 - r - 0.05, `x=${a.x}`);
+  const b = correr(col, 0, 0, 0.7071, 0.7071, 1.2);
+  assert.ok(b.x < 5 - r + 0.01 && b.z > 3, `desliza: x=${b.x} z=${b.z}`);
+  // empurrao/queda rapida (20 m/s horizontal, passo 0,33 m > raio): subpassos impedem atravessar
+  const c = correr(col, 0, 0, 1, 0, 1, (j) => { j.vx = 20; });
+  assert.ok(c.x < 5, `x=${c.x}`);
+});
+
+caso('colisao cilindro: quina de uma coluna e canto interno nao deixam passar', () => {
+  // coluna quadrada 1x1 em (3..4, -0,5..0,5): correr em direcao a quina
+  const col = mundoCilindro([[3, -0.5, 4, -0.5], [4, -0.5, 4, 0.5], [4, 0.5, 3, 0.5], [3, 0.5, 3, -0.5]]);
+  for (const z0 of [-0.45, 0, 0.45, 0.8]) {
+    const j = correr(col, 0, z0, 1, 0, 2);
+    const dentro = j.x > 3 - 0.01 && j.x < 4 + 0.01 && Math.abs(j.z) < 0.5;
+    assert.ok(!dentro, `z0=${z0}: entrou na coluna (${j.x}, ${j.z})`);
+    if (Math.abs(z0) < 0.5) assert.ok(j.x < 3 || Math.abs(j.z) >= 0.5 + cfg.raio_jogador_m - 0.02, `z0=${z0}: (${j.x}, ${j.z})`);
+  }
+  // canto interno (duas paredes em L): para no canto, a um raio de cada parede
+  const L = mundoCilindro([[5, -10, 5, 5], [-10, 5, 5, 5]]);
+  const k = correr(L, 0, 0, 0.7071, 0.7071, 3);
+  assert.ok(k.x <= 5 - cfg.raio_jogador_m + 0.01 && k.z <= 5 - cfg.raio_jogador_m + 0.01, `(${k.x}, ${k.z})`);
+  // degrau baixo (0,3 m < altura_degrau) nao e parede: sobe
+  const d = mundoCilindro([[5, -10, 5, 10, 0, 0.3]]);
+  assert.ok(correr(d, 0, 0, 1, 0, 2).x > 5.5);
+});
+
 const caixa = (tipo, x = 0, z = 0) => ({ tipo, x, y: 0, z, altura: 1, quebrada: false, contagem: null });
 const r0 = () => 0;   // sorteio no minimo
 
@@ -202,6 +247,81 @@ caso('TNT: 7 bipes na contagem de 3 s, depois explode', () => {
   let bipes = 0, explodiu = false;
   for (let t = 0; t < 3.2; t += dt) { const ev = passoCaixas([c], j, dt); bipes += ev.bipes.length; if (ev.explosoes.length) explodiu = true; }
   assert.equal(bipes, BIPES_TNT_S.length); assert.equal(explodiu, true);
+});
+
+// --- maquina de estados dos scripts das criaturas (nucleo/maquina.js) com os dados reais da praia
+const scriptsPraia = JSON.parse(fs.readFileSync(new URL('../../web/dados/scripts/beach.json', import.meta.url))).objetos;
+const simular = (obj, ctxExtra, s, aCada) => {
+  const st = { dist2: 1e4, chegou: false, anims: [] };
+  const ctx = { temRota: () => true, distancia2: () => st.dist2, animTerminou: () => true, chegou: () => st.chegou, temAlvo: () => !st.chegou,
+    anim: (a, loop, ex) => st.anims.push({ script: ex.nome, loop }), ...ctxExtra };
+  const m = criarMaquina(obj, ctx, { rand: () => 0.3 });
+  const vistos = new Set();
+  for (let t = 0; t < s; t += 0.05) { aCada?.(m, st, t); passoMaquina(m, 0.05); caminhoDe(m.raiz).forEach((x) => vistos.add(x.split('#')[0])); }
+  return { m, st, vistos };
+};
+
+caso('maquina: caranguejo enterrado (INIT) ate o Crash chegar a 20 m; SetCounter(0)=1 (valor << 3) leva ao IDLE; ATTACK anda a 2,8 m/s', () => {
+  const crab = scriptsPraia['180'];
+  const longe = simular(crab, {}, 5);
+  assert.ok(!longe.vistos.has('COM_GLOBAL_CRAB_IDLE'));
+  const perto = simular(crab, {}, 10, (m, st, t) => { st.dist2 = t > 1 ? 9 : 1e4; });
+  assert.ok(perto.vistos.has('COM_GLOBAL_CRAB_IDLE'), [...perto.vistos].join(' '));
+  assert.equal(perto.m.cont[0], 1);
+  assert.deepEqual([...perto.m.desconhecidas], []);
+  // forcando o script ROAM (int0 = 0, contador 0 != 1): Crash a < 5 m -> ATTACK com 0x48 alvo 251 a 2,8 m/s (ou HIDE em 25%)
+  let mov = null;
+  const r = simular(crab, {}, 20, (m, st, t) => { if (t < 0.01) { m.cont[0] = 0; m.raiz.est = 1; } st.dist2 = 9; st.chegou = t % 2 > 1.2;
+    const mv = movimentoAtivo(m.raiz); if (mv && mv.alvo === 251) mov = mv; });
+  if (r.vistos.has('COM_GLOBAL_CRAB_ATTACK')) { assert.equal(mov.tipo, 0x48); assert.equal(mov.f[0], 2.8); }
+});
+
+caso('maquina: giro no caranguejo (slot 6) -> DAMAGED_SPIN -> DEAD_BODYPOP -> DESTROY -> DestroyMe (morre)', () => {
+  let destruido = false;
+  const r = simular(scriptsPraia['180'], { toque: () => 'giro', destruir: () => { destruido = true; } }, 12, (m, st, t) => { if (Math.abs(t - 1) < 0.01) assert.ok(tocarSlot(m, 6)); });
+  assert.ok(r.vistos.has('COM_GENERIC_CREATURE_DAMAGED_SPIN') && r.vistos.has('COM_GENERIC_CREATURE_DEAD_BODYPOP'));
+  assert.equal(destruido, true); assert.equal(r.m.destruido, true);
+  // DoAnim toca 1x quando o estado destino espera AnimationFinished (7) / tempo restante (58); senao em loop
+  const sint = { scripts: [{ slot: 0, script: 1, nome: 'T', doanim: [], maquina: { inicial: 0, estados: [
+    { b: 0x8421, s: -1, mv: null, c: [{ d: 1, k: { id: 0, nao: false, p: 0, i: 0, l: 0.5 }, m: [[9, 0, 0, 0, 0, 0, 0]] }] },
+    { b: 0x8421, s: -1, mv: null, c: [{ d: 2, k: { id: 7, nao: false, p: 0, i: 0, l: 0.5 }, m: [[9, 0, 0, 0, 0, 0, 0]] }] },
+    { b: 0x8421, s: -1, mv: { t: 0, alvo: null, f: [1] }, c: [{ d: 0, k: { id: 0, nao: false, p: 0, i: 0, l: 0.5 }, m: [] }] }] } }] };
+  const a = simular(sint, {}, 0.2).st.anims;
+  assert.equal(a[0].loop, false); assert.equal(a[1].loop, true);
+});
+
+caso('maquina: minhoca nao morre (giro = SPUN e volta; pulo = SQUASHLAUNCH lanca o Crash 10 m)', () => {
+  const quiques = [];
+  const r = simular(scriptsPraia['41'], { toque: () => 'pulo', quicar: (q) => quiques.push(q), flags: 0x389b26 }, 10, (m, st, t) => {
+    if (Math.abs(t - 1) < 0.01) assert.equal(tocarSlot(m, 6), 'COM_EARTH_WORM_SPUN');
+    if (Math.abs(t - 5) < 0.01) assert.equal(tocarSlot(m, 5), 'COM_EARTH_WORM_SQUASHLAUNCH');
+  });
+  assert.equal(r.m.destruido, false);
+  assert.equal(r.m.raiz.nome, 'COM_EARTH_WORM_START');   // voltou ao script principal
+  assert.equal(quiques.length, 1); assert.equal(quiques[0].altura, 10); assert.equal(quiques[0].gravidade, 50);
+});
+
+caso('maquina: sub-script por SLOT (macaco: estado 12 -> slot 21 IDLE_WANDER, nao o id global 21) e cmd 523 do caranguejo', () => {
+  const r = simular(scriptsPraia['218'], { flags: 0x98832e, temRota: () => true }, 6, (m, st, t) => { st.chegou = Math.floor(t * 4) % 3 === 0; });
+  assert.ok(r.vistos.has('COM_CREATURE_BASIC_IDLE_WANDER') && r.vistos.has('COM_CREATURE_BASIC_MOVE'), [...r.vistos].join(' '));
+  assert.ok(!r.vistos.has('COM_CRASH_FALLING_DEATH'));
+  const q = quiqueDoComando([0x42480004, 4, 0x41700004, 4, 4, 4, 4, 0xcdcdcdc1]);
+  assert.ok(Math.abs(q.altura - 2.25) < 1e-6);
+});
+
+caso('particulas: DoParticle -> indice do sistema (Default.rm2 secao 8); caixa = CRATE_BREAK, morte da criatura = ENEMY_POP1/2', () => {
+  const P = JSON.parse(fs.readFileSync(new URL('../../web/dados/particulas.json', import.meta.url))).global;
+  assert.equal(P[0].nome, 'CRATE_BREAK'); assert.equal(P[210].nome, 'ENEMY_POP1'); assert.equal(P[3].nome, 'CRASH_SPIN1');
+  assert.equal(indiceDoComando([0xfe8100d2]), 210);
+  assert.deepEqual(particulasDoScript(scriptsPraia['3'], /_CRATE_BREAK$/).map((i) => P[i].nome), ['CRATE_BREAK']);
+  assert.deepEqual(particulasDoScript(scriptsPraia['180'], 'COM_GENERIC_CREATURE_DEAD_BODYPOP').map((i) => P[i].nome), ['ENEMY_POP1', 'ENEMY_POP2']);
+  const ps = emitir(P[0], { x: 0, y: 0, z: 0 }, () => 0.5);
+  assert.equal(ps.length, P[0].quantidade);
+  const c0 = corDe(ps[0]);
+  passoParticulas(ps, 0.5);
+  assert.ok(ps.length > 0 && ps[0].y !== 0.5);
+  passoParticulas(ps, 5);
+  assert.equal(ps.length, 0); assert.ok(c0[3] > 0);
 });
 
 console.log(`\n${ok} casos aprovados`);

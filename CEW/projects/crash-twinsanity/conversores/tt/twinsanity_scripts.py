@@ -228,6 +228,68 @@ def sons_do_script(s: dict) -> list[dict]:
     return saida
 
 
+def comandos_criacao(x: bytes) -> list[dict]:
+    """Comandos de criacao do objeto (10/0): bloco no FIM do objeto, [u32 n] + comandos no formato dos scripts (u32 id |
+    0x1000000 = ha proximo, depois os argumentos). Achado pela busca do deslocamento cujo bloco termina exatamente no fim
+    do objeto (act_CRASH: 18 comandos = SetShadow 187 + 5 SetShadowCircle 188 + 12 SetShadowMesh 189)."""
+    try:
+        n = struct.unpack_from("<I", x, 12)[0]
+        p0 = 16 + n
+    except struct.error:
+        return []
+    # o 1o deslocamento (byte a byte: o nome tem tamanho livre) cujo bloco e encadeado (0x1000000 em todos menos o ultimo)
+    # e termina no fim do objeto; um sufixo do bloco tambem "fecha" (o contador cai num argumento 4), por isso do inicio
+    for o in range(p0, len(x) - 8):
+        k = struct.unpack_from("<I", x, o)[0]
+        if not 0 < k <= 64:
+            continue
+        v = struct.unpack_from("<I", x, o + 4)[0]
+        if (v & 0xFEFF0000) or (v & 0xFFFF) >= len(TAMANHO_PS2):
+            continue
+        try:
+            r = _Leitor(x, o + 4)
+            cmds = []
+            for _ in range(k):
+                cmds.append(_um_comando(r))
+            encadeado = all(c["proximo"] for c in cmds[:-1]) and not cmds[-1]["proximo"]
+            if r.p == len(x) and len(cmds) == k and encadeado:
+                return [{"id": c["id"], "args": c["args"]} for c in cmds]
+        except (ErroScript, struct.error):
+            continue
+    return []
+
+
+def _um_comando(r: "_Leitor") -> dict:
+    v = r.ler("I")
+    cid = v & 0xFFFF
+    tam = TAMANHO_PS2[cid] if cid < len(TAMANHO_PS2) else 0
+    n = (tam - 0xC) // 4 if tam > 0xC else 0
+    args = list(r.ler(f"{n}I")) if n > 1 else ([r.ler("I")] if n == 1 else [])
+    return {"id": cid, "args": args, "proximo": bool(v & 0x1000000)}
+
+
+def _f4(a: int) -> float:
+    return round(struct.unpack("<f", struct.pack("<I", a & 0xFFFFFFF0))[0], 4)
+
+
+def sombra_do_objeto(cmds: list[dict]) -> dict | None:
+    """Sombra pelos comandos de criacao: 187 SetShadow [?, a, b, c] (floats com etiqueta 4: Crash 30/20/20 = alcance/
+    distancias de esmaecimento - PROVISORIO), 188 SetShadowCircle (args[0] >> 16 = junta, raios x/z: Crash juntas 0/2/3/4/28),
+    189 SetShadowMesh (bytes 2/3 de args[0] = juntas A/B de um segmento, args[1] = raio: membros do Crash)."""
+    if not any(c["id"] in (187, 188, 189) for c in cmds):
+        return None
+    sombra = {"parametros": [], "circulos": [], "segmentos": []}
+    for c in cmds:
+        a = c["args"]
+        if c["id"] == 187 and len(a) >= 4:
+            sombra["parametros"] = [_f4(v) for v in a[1:4]]
+        elif c["id"] == 188 and len(a) >= 3:
+            sombra["circulos"].append({"junta": a[0] >> 16 & 0xFFFF, "raio": [_f4(a[1]), _f4(a[2])]})
+        elif c["id"] == 189 and len(a) >= 2:
+            sombra["segmentos"].append({"juntas": [a[0] >> 16 & 0xFF, a[0] >> 24 & 0xFF], "raio": _f4(a[1])})
+    return sombra
+
+
 def sons_do_objeto(x: bytes) -> list[int]:
     """5a lista do objeto 10/0 (depois de OGIs, animacoes, scripts e uma 4a lista): id global de som por slot."""
     try:
@@ -328,6 +390,9 @@ def scripts_da_fase(fase: bytes, default: bytes | None = None) -> dict:
                             item["sons"] = sons_do_script(s)
                         lista.append(item)
             objetos[str(oid)] = {"nome": nome.rsplit("|", 1)[-1], "sons_slots": sons_do_objeto(x), "scripts": lista}
+            sombra = sombra_do_objeto(comandos_criacao(x))
+            if sombra:
+                objetos[str(oid)]["sombra"] = sombra
     return objetos
 
 
@@ -347,7 +412,49 @@ def rotas_da_fase(fase: bytes) -> dict:
             n = struct.unpack_from("<I", x, 0)[0]
             if 0 < n < 4096 and 4 + 16 * n <= len(x):
                 caminhos[f"{camada}:{ident}"] = [[round(v, 4) for v in struct.unpack_from("<3f", x, 4 + 16 * i)] for i in range(n)]
-    return {"posicoes": posicoes, "caminhos": caminhos}
+    return {"posicoes": posicoes, "caminhos": caminhos, "instancias": propriedades_instancias(top)}
+
+
+# Propriedades de cada instancia (subsecao 6 das camadas): depois das 3 listas de ligacoes e do id do objeto (u16) vem
+# 3 u32 e 3 listas [u32 n][n x 4 B] = inteiros 16.16, floats e inteiros (Atualizacao 13). O 3o u32 sao as FLAGS da
+# instancia: a condicao 67 dos scripts (0x229998) testa o bit p de *(obj+0x80) (ex.: minhoca 0x389b26 -> bits 19/20/21;
+# macaco 0x98832e -> bit 20 = IDLE_PATROL). Os inteiros vao como estao (cond 47 = inteiro 0 == p).
+def propriedades_instancias(top: dict) -> dict:
+    saida = {}
+    for camada in range(8):
+        if len(top.get(camada, b"")) < 12:
+            continue
+        try:
+            sub = _secoes(top[camada])
+        except Exception:
+            continue
+        if len(sub.get(6, b"")) < 12:
+            continue
+        for iid, x in _itens(sub[6]):
+            try:
+                p = 0x1C
+                for _ in range(3):
+                    n = struct.unpack_from("<I", x, p)[0]
+                    if n > 1000:
+                        raise ValueError
+                    p += 12 + 2 * n
+                oid = struct.unpack_from("<H", x, p)[0]
+                p += 2
+                u = struct.unpack_from("<3I", x, p)
+                p += 12
+                listas = []
+                for k in range(3):
+                    n = struct.unpack_from("<I", x, p)[0]
+                    if n > 256:
+                        raise ValueError
+                    p += 4
+                    listas.append(list(struct.unpack_from(f"<{n}{'f' if k == 1 else 'i'}", x, p)))
+                    p += 4 * n
+            except (struct.error, ValueError):
+                continue
+            saida[f"{camada}:{iid}"] = {"objeto": oid, "flags": u[2], "u32": list(u[:2]), "fixos": listas[0],
+                                        "floats": [round(v, 4) for v in listas[1]], "inteiros": listas[2]}
+    return saida
 
 
 def _itens(b: bytes):

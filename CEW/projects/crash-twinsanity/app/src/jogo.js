@@ -9,6 +9,8 @@ import { criarInterface } from './interface.js';
 import { criarLacoFixo } from './nucleo/laco.js';
 import { criarJogador, passoJogador, resumoJogador, ferirJogador, quicarJogador, faseMorte } from './nucleo/jogador.js';
 import { passoCaixas, tipoDaCaixa, TIPOS_CAIXA, GRAVIDADE_QUIQUE } from './nucleo/caixas.js';
+import { criarMaquina, passoMaquina, movimentoAtivo, scriptFolha, caminhoDe, tocarSlot } from './nucleo/maquina.js';
+import { particulasDoScript, emitir, passoParticulas, corDe, indiceDoComando } from './nucleo/particulas.js';
 import { indexarSons, escolherSons, volumePorDistancia } from './nucleo/sons.js';
 import { criarSom } from './adaptadores/som.js';
 import { Entrada } from './adaptadores/entrada.js';
@@ -360,10 +362,11 @@ async function iniciar() {
   // (ex.: caranguejo 5 m / 6 m, minhoca 3 m, macaco 4 m, gaivota 20 m); sem 517, raio_reacao_criatura_m (provisorio).
   // Caranguejo (COM_GLOBAL_CRAB_ROAM estado 3): Random > 0,75 -> HIDE (25%), senao ATTACK.
   const REACOES = [/_SCARED$/, /_TAKEOFF$/, /_DEFEND$/, /_ANGRY_CHARGE$/, /_ATTACK(_MELEE|_PRIMARY)?$/, /_SHOOT/, /_FLUTTER$/, /_LOOKAROUND$/];
+  const REAGE = /ATTACK|CHARGE|ANGRY|SCARED|TAKEOFF|DEFEND|SHOOT|FLUTTER|LOOKAROUND/, ALVO_CRASH = /ATTACK|CHARGE|ANGRY|DO_TREE|CHASE/;
   const GOLPES = [/_DAMAGED_SPIN$/, /_SPUN$/, /_HIT$/, /_DAMAGED$/];
   const criaturas = [];
   let criaturasAnimadas = 0;
-  const animarCriatura = (m, scriptsObj, nome, tabelaSons = {}) => {
+  const animarCriatura = (m, scriptsObj, nome, tabelaSons = {}, pontos = [], inst = null) => {
     const s0 = scriptsObj?.scripts.find((x) => x.slot === 0);
     if (!s0) return;
     const todos = [];
@@ -407,7 +410,54 @@ async function iniciar() {
     acoes.ocio.time = Math.random() * ocio.duration;   // fora de fase entre criaturas iguais
     criaturas.push({ m, mixer, acoes, modo: 'ocio', nome, raio, raioSair, raioDoScript: pertos.length > 0, velPersegue,
       casa: m.position.clone(), scriptReacao: scriptReacao?.nome ?? null, sons: indexarSons(scriptsObj), tabelaSons,
-      clipes: { ocio: ocio.name, reacao: reacao?.name ?? null, golpe: golpe?.name ?? null, esconder: acoes.esconder ? esconder.name : null }, golpes: 0 });
+      clipes: { ocio: ocio.name, reacao: reacao?.name ?? null, golpe: golpe?.name ?? null, esconder: acoes.esconder ? esconder.name : null }, golpes: 0, pontos, iPonto: 0 });
+    // interpretador da maquina de estados do script (nucleo/maquina.js): DoAnim uma vez/em loop conforme o estado espera
+    // AnimationFinished, sub-scripts e retorno ao pai, TimeInUnit/Random/distancia 517, movimento do estado, toques por slot
+    const cr = criaturas[criaturas.length - 1];
+    cr.acaoAtual = acoes.ocio;
+    cr.inst = inst || {};
+    const clipeDoSlot = (args, ex) => {
+      const slots = [...new Uint8Array(new Uint32Array([args[5] >>> 0]).buffer)].filter((v) => v !== 0xff);
+      const d = (ex.sc.doanim || []).find((q) => q.slots.length === slots.length && q.slots.every((v, i) => v === slots[i])) || (ex.sc.doanim || [])[0];
+      if (!d || !d.animacoes.length) return null;
+      const id = d.animacoes[Math.floor(Math.random() * d.animacoes.length)];
+      return { clipe: m.userData.clipes.find((k) => k.name === `anim_${id}`), mistura: d.mistura_s };
+    };
+    const ctx = {
+      distancia2: () => (cr.m.position.x - j.x) ** 2 + (cr.m.position.y - j.y) ** 2 + (cr.m.position.z - j.z) ** 2,
+      distCasa2: () => cr.m.position.distanceToSquared(cr.casa),
+      distAlvo2: () => (cr.alvoAtual ? cr.m.position.distanceToSquared(cr.alvoAtual) : 1e30),
+      jogadorGirando: () => j.giro > 0,
+      temAlvo: () => (cr.alvoCrash ? Math.sqrt(ctx.distancia2()) < 12 : !cr.chegou),   // cond 13/21 (PROVISORIO): alvo ainda nao alcancado
+      temRota: () => true,   // cond 14 (navegacao com rota): sem o grafo de navegacao do original, toda criatura passeia (PROVISORIO)
+      bloqueado: () => cr.bloqueado,
+      flags: cr.inst.flags ?? 0,
+      int0: cr.inst.inteiros?.[0] ?? 0,
+      toque: () => cr.toque,
+      animTerminou: () => !cr.acaoAtual || (cr.acaoAtual.loop === THREE.LoopOnce && cr.acaoAtual.time >= cr.acaoAtual.getClip().duration - 0.02),
+      animRestante: () => (cr.acaoAtual && cr.acaoAtual.loop === THREE.LoopOnce ? cr.acaoAtual.getClip().duration - cr.acaoAtual.time : 1e9),
+      anim: (args, loop, ex) => {
+        const r = clipeDoSlot(args, ex);
+        if (!r?.clipe) return;
+        const nova = mixer.clipAction(r.clipe);
+        nova.reset(); nova.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); nova.clampWhenFinished = true; nova.play();
+        if (cr.acaoAtual && cr.acaoAtual !== nova) cr.acaoAtual.crossFadeTo(nova, Math.max(0.05, Math.min(0.4, r.mistura)), false);
+        cr.acaoAtual = nova; cr.clipeAtual = r.clipe.name; cr.animacoes++;
+      },
+      entrou: (nomeScript) => { cr.historico.push(nomeScript); if (cr.historico.length > 40) cr.historico.shift(); },
+      chegou: () => cr.chegou,
+      estadoMudou: () => { cr.chegou = false; cr.bloqueado = false; cr.salto = null; },
+      som: (args, ex) => tocarScript(cr.sons, cr.tabelaSons, new RegExp(`^${ex.nome}$`), Math.sqrt(ctx.distancia2())),
+      alvo: (nomeScript) => { cr.alvoCrash = ALVO_CRASH.test(nomeScript); },   // cmd 549: ATTACK mira o Crash, ROAM um ponto
+      particula: (args, ex) => efeitoParticula?.(args, cr.m.position, ex.nome),
+      quicar: (q) => {   // cmd 523: so quando o Crash esta em cima (pulo em cima da criatura / minhoca lanca)
+        if (cr.toque === 'pulo' && q.altura > 0) quicarJogador(j, q.altura, q.gravidade);
+      },
+      destruir: () => { cr.morta = true; mortesCriaturas++; },
+    };
+    cr.animacoes = 0; cr.historico = []; cr.distAlvo = 0; cr.waypoint = null; cr.toque = null; cr.morta = false;
+    cr.mq = criarMaquina(scriptsObj, ctx);
+    cr.ctx = ctx;
     criaturasAnimadas++;
   };
   const trocar = (c, modo) => {
@@ -416,6 +466,134 @@ async function iniciar() {
     nova.reset().play();
     c.acoes[c.modo].crossFadeTo(nova, modo === 'golpe' ? 0.08 : 0.3, false);
     c.modo = modo;
+  };
+  // --- criaturas pelo interpretador de scripts: modo derivado do script ativo, movimento do bloco do estado (nucleo/maquina.js)
+  // Alvos dos movimentos (1o float inteiro): 248/251 = Crash quando o script mirou nele (cmd 549 em ATTACK/CHARGE), senao o
+  // ponto atual; 252/254/250/1 = proximo ponto da rota ligada a instancia (ligacoes.caminhos/posicoes); 246 = onde nasceu.
+  // Velocidade (PROVISORIO): tipo 0x48/0x68 com 2 floats = 1o (caranguejo 2,8/4,0), com 3+ = 2o (galinha 1,5/6, macaco 10/5);
+  // voo 0x50 = 1o (gaivota 5, borboleta 4); limitada a 12 m/s. Sem rota: passeia ate 4 m de onde nasceu.
+  const velDoMovimento = (mv) => {
+    const f = mv.f || [];
+    const v = mv.tipo === 0x50 ? f[0] : f.length >= 3 ? f[1] : f[0];
+    return Math.max(0, Math.min(12, v || 0));
+  };
+  const proximoPonto = (c, voa) => {
+    if (c.pontos.length) return c.pontos[c.iPonto % c.pontos.length];
+    if (!c.waypoint) {
+      const a = Math.random() * Math.PI * 2, r = 1.5 + Math.random() * 2.5;
+      c.waypoint = new THREE.Vector3(c.casa.x + Math.sin(a) * r, c.casa.y + (voa ? 1 + Math.random() * 2 : 0), c.casa.z + Math.cos(a) * r);
+    }
+    return c.waypoint;
+  };
+  const avancarPonto = (c) => { if (c.pontos.length) c.iPonto = (c.iPonto + 1) % c.pontos.length; c.waypoint = null; };
+  const alvoDoMovimento = (c, mv, voa) => {
+    if ([248, 251].includes(mv.alvo) && c.alvoCrash) return { p: j, crash: true };
+    if (mv.alvo === 246) return { p: c.casa, crash: false };
+    return { p: proximoPonto(c, voa), crash: false };
+  };
+  let mortesCriaturas = 0;
+  // --- particulas dos scripts (DoParticle, cmd 10): sistemas de dados/particulas.json (secao 8 do Default.rm2), um unico
+  // THREE.Points com cor por vertice e mistura aditiva. Forma/textura/tamanho do original nao decodificados (PROVISORIO).
+  const SISTEMAS = (await json('./dados/particulas.json').catch(() => ({ global: [] }))).global || [];
+  const MAX_P = 3000, vivas = [];
+  const geoP = new THREE.BufferGeometry();
+  geoP.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_P * 3), 3));
+  geoP.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_P * 3), 3));
+  geoP.setDrawRange(0, 0);
+  const pontosP = new THREE.Points(geoP, new THREE.PointsMaterial({ size: 0.18, vertexColors: true, transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true }));
+  pontosP.frustumCulled = false; pontosP.renderOrder = 10;
+  cena.add(pontosP);
+  const statsP = { emissoes: 0, sistemas: [] };
+  const soltarParticulas = (indice, pos) => {
+    const sis = SISTEMAS[indice];
+    if (!sis || vivas.length >= MAX_P) return;
+    for (const q of emitir(sis, pos)) if (vivas.length < MAX_P) vivas.push(q);
+    statsP.emissoes++; statsP.sistemas.push(sis.nome); if (statsP.sistemas.length > 20) statsP.sistemas.shift();
+  };
+  const particulasScript = (obj, regra, pos, reserva = []) => {
+    const ids = particulasDoScript(obj, regra);
+    for (const i of ids.length ? ids : reserva) soltarParticulas(i, pos);
+  };
+  const efeitoParticula = (args, pos) => soltarParticulas(indiceDoComando(args), pos);
+  const atualizarParticulas = (dt) => {
+    passoParticulas(vivas, dt);
+    const P = geoP.attributes.position.array, C = geoP.attributes.color.array;
+    for (let i = 0; i < vivas.length; i++) {
+      const q = vivas[i], c = corDe(q);
+      P[3 * i] = q.x; P[3 * i + 1] = q.y; P[3 * i + 2] = q.z;
+      C[3 * i] = c[0] * c[3] * 2; C[3 * i + 1] = c[1] * c[3] * 2; C[3 * i + 2] = c[2] * c[3] * 2;   // 128 = 1,0 no PS2
+    }
+    geoP.setDrawRange(0, vivas.length);
+    geoP.attributes.position.needsUpdate = true; geoP.attributes.color.needsUpdate = true;
+  };
+  const atualizarCriaturaScript = (c, dt, girando, d) => {
+    if (c.morta) { if (c.m.visible) { c.m.visible = false; } return; }
+    const mq = c.mq;
+    // toques do Crash -> script do SLOT do objeto (como nas caixas): 6 giro, 5 pular em cima
+    const dh = Math.hypot(c.m.position.x - j.x, c.m.position.z - j.z), acima = j.y - c.m.position.y;
+    if (!mq.retorno.length) {
+      let toque = null;
+      if (girando && d < cfg.raio_golpe_giro_m && Math.abs(acima) < 2) toque = 'giro';
+      else if (!j.noChao && j.vy < 0 && dh < 0.9 && acima > 0.2 && acima < 1.6) toque = 'pulo';
+      if (toque) {
+        c.toque = toque;
+        const n = tocarSlot(mq, toque === 'giro' ? 6 : 5);
+        if (n) { c.golpes++; golpesCriaturas++; c.ultimoToque = n; tocarScript(c.sons, c.tabelaSons, new RegExp(`^${n}$`), d); }
+        else c.toque = null;
+      }
+    }
+    if (mq.retorno.length && mq.raiz.t > 6 && !mq.destruido) mq.raiz.fim = true;   // script de toque que nao termina: volta ao pai
+    passoMaquina(mq, dt);
+    if (!mq.retorno.length) c.toque = null;
+    const folha = scriptFolha(mq.raiz).nome;
+    c.script = caminhoDe(mq.raiz).join(' > ');
+    c.modo = mq.destruido || c.morta ? 'morta' : mq.retorno.length ? 'golpe' : /HIDE|BURROW/.test(c.script) ? 'esconder' : REAGE.test(c.script) ? 'reacao' : 'ocio';
+    const mv = movimentoAtivo(mq.raiz);
+    c.mov = mv ? { tipo: mv.tipo, alvo: mv.alvo, vel: mv.f[0] } : null;
+    c.distAlvo = 0;
+    c.alvoAtual = null;
+    let ferePerto = false;
+    if (mv && [0x48, 0x68, 0x50, 0x53, 0x56].includes(mv.tipo)) {
+      const voa = mv.tipo !== 0x48 && mv.tipo !== 0x68;
+      const vel = velDoMovimento(mv);
+      const { p: alvo, crash } = alvoDoMovimento(c, mv, voa);
+      c.alvoAtual = alvo;
+      const dx = alvo.x - c.m.position.x, dz = alvo.z - c.m.position.z, dist = Math.hypot(dx, dz);
+      c.distAlvo = dist;
+      c.noAlvoCrash = crash;
+      ferePerto = crash;
+      const parar = crash ? 0.8 : 0.4;
+      if (dist <= parar + 0.05) { c.chegou = true; if (!crash) avancarPonto(c); }
+      if (dist > parar && vel > 0) {
+        const passo = Math.min(dist - parar, vel * dt);
+        const nx = c.m.position.x + dx / dist * passo, nz = c.m.position.z + dz / dist * passo;
+        if (voa) {
+          const ay = (alvo.y ?? c.m.position.y) + (crash ? 0.8 : 0);
+          const ny = c.m.position.y + Math.sign(ay - c.m.position.y) * Math.min(Math.max(2, vel * 0.5) * dt, Math.abs(ay - c.m.position.y));
+          c.m.position.set(nx, ny, nz);
+        } else {
+          const h = mundo.chao(nx, c.m.position.y + 1.0, nz);
+          if (h !== null && Math.abs(h - c.m.position.y) < 1.0) c.m.position.set(nx, h, nz);
+          else { c.bloqueado = true; c.chegou = true; avancarPonto(c); }   // bloqueado (cond 8): outro destino
+        }
+        c.m.rotation.y = Math.atan2(dx, dz);
+        c.andou = (c.andou || 0) + passo;
+      }
+    } else if (mv && (mv.tipo === 0x2a || mv.tipo === 0x2f)) {
+      // salto/impulso (PROVISORIO): 0x2a = (vertical, gravidade) so na altura do modelo; 0x2f = (para frente, vertical, gravidade)
+      if (!c.salto) c.salto = { vy: mv.tipo === 0x2f ? (mv.f[1] ?? 0) : (mv.f[0] ?? 0), g: (mv.tipo === 0x2f ? mv.f[2] : mv.f[1]) || 10, dy: 0, fwd: mv.tipo === 0x2f ? mv.f[0] : 0 };
+      const s = c.salto;
+      s.vy -= s.g * dt; s.dy = Math.max(-1.2, Math.min(4, s.dy + s.vy * dt));
+      if (s.fwd) { c.m.position.x += Math.sin(c.m.rotation.y) * s.fwd * dt; c.m.position.z += Math.cos(c.m.rotation.y) * s.fwd * dt; }
+      const h = mundo.chao(c.m.position.x, c.m.position.y + 1.0, c.m.position.z);
+      if (h !== null) c.m.position.y = Math.max(h + Math.min(0, s.dy), h + s.dy);
+    }
+    // dano no Crash: criatura em script de ataque (mirando o Crash) encostando, sem o giro
+    if ((ferePerto || (c.alvoCrash && REAGE.test(c.script))) && c.modo === 'reacao' && !girando && d < cfg.raio_jogador_m + 0.6 && agoraDano - ultimoDano > 1.5) {
+      ultimoDano = agoraDano; ferirJogador(j);
+    }
+    c.mixer.update(dt);
   };
   let girosVistos = 0, ultimoDano = -10, agoraDano = 0;
   const atualizarCriaturas = (dt) => {
@@ -427,6 +605,7 @@ async function iniciar() {
     for (const c of criaturas) {
       // distancia 3D, como a condicao 517 do original
       const d = Math.hypot(c.m.position.x - j.x, c.m.position.y - j.y, c.m.position.z - j.z);
+      if (c.mq) { atualizarCriaturaScript(c, dt, girando, d); if (c.modo !== 'ocio' && c.modo !== 'morta') reagindo++; continue; }
       const reagindoJa = c.modo === 'reacao' || c.modo === 'esconder';
       const perto = d < (reagindoJa ? c.raioSair : c.raio);
       if (c.modo === 'golpe' && c.acoes.golpe.isRunning()) { /* termina o golpe */ }
@@ -460,22 +639,23 @@ async function iniciar() {
       }
       c.mixer.update(dt);
     }
-    if (reagindo !== ultimoReagindo || golpesCriaturas !== golpesPublicados) {
+    if (reagindo !== ultimoReagindo || golpesCriaturas !== golpesPublicados || mortesCriaturas !== mortesPublicadas) {
       ultimoReagindo = reagindo; golpesPublicados = golpesCriaturas;
-      estado({ criaturas_reagindo: reagindo, golpes_criaturas: golpesCriaturas });
+      mortesPublicadas = mortesCriaturas; estado({ criaturas_reagindo: reagindo, golpes_criaturas: golpesCriaturas, criaturas_mortas: mortesCriaturas });
     }
   };
-  let ultimoReagindo = -1, golpesCriaturas = 0, golpesPublicados = 0;
+  let ultimoReagindo = -1, golpesCriaturas = 0, golpesPublicados = 0, mortesPublicadas = 0;
   const pVec = new THREE.Vector3(), qPeca = new THREE.Quaternion(), qEnt = new THREE.Quaternion();
   await Promise.all(pecas.filter((p) => !p.chunk.endsWith('\\alwayson')).map(async (p) => {
     const raiz = p.chunk === CHUNK_RAIZ;
     const idCena = ligacoes.chunks[p.chunk]?.cena_asset_id;
     if (!idCena) return;
     const nome = p.chunk.split('\\').pop();
+    let rotasPeca = { posicoes: {}, caminhos: {}, instancias: {} };
     const [dados, vinculos, scriptsPeca, sonsPeca] = await Promise.all([
       raiz ? cenaDados : json(manifesto.url(manifesto.get(idCena))),
       raiz ? vinculosRaiz : json(`./dados/objetos/${nome}.json`).then((d) => d.objetos).catch(() => ({})),
-      json(`./dados/scripts/${nome}.json`).then((d) => d.objetos).catch(() => ({})),
+      json(`./dados/scripts/${nome}.json`).then((d) => { rotasPeca = d.rotas || { posicoes: {}, caminhos: {} }; return d.objetos; }).catch(() => ({})),
       json(`./dados/sons/${nome}.json`).then((d) => d.sons).catch(() => ({})),
     ]);
     const M = new THREE.Matrix4().fromArray(p.matriz);
@@ -492,7 +672,15 @@ async function iniciar() {
         m.position.copy(pos);
         m.quaternion.copy(qPeca);
         if (e.rotacao) m.quaternion.multiply(qEnt.set(...e.rotacao));
-        if (m.userData.clipes.length) animarCriatura(m, scriptsPeca[String(e.propriedades?.objeto_id)], e.tipo_original, sonsPeca);
+        if (m.userData.clipes.length) {
+          // pontos de caminho da instancia (ligacoes.posicoes / ligacoes.caminhos -> rm2 camada N, subsecoes 3 e 4), no mundo
+          const camadaN = String(e.camada || '').replace('camada_', '');
+          const lig = e.propriedades?.ligacoes || {};
+          const pts = [];
+          for (const id of lig.caminhos || []) for (const q of rotasPeca.caminhos[`${camadaN}:${id}`] || []) pts.push(new THREE.Vector3(...q).applyMatrix4(M));
+          for (const id of lig.posicoes || []) { const q = rotasPeca.posicoes[`${camadaN}:${id}`]; if (q) pts.push(new THREE.Vector3(...q).applyMatrix4(M)); }
+          animarCriatura(m, scriptsPeca[String(e.propriedades?.objeto_id)], e.tipo_original, sonsPeca, pts, rotasPeca.instancias?.[e.id_original]);
+        }
         comModelo++;
       } else {
         m = new THREE.Mesh(ehItem ? geoItem : geoMarca, new THREE.MeshBasicMaterial({ color: CORES[e.categoria] ?? 0xffffff }));
@@ -505,7 +693,7 @@ async function iniciar() {
         m.updateMatrixWorld(true);
         const bx = new THREE.Box3().setFromObject(m);
         caixas.push({ tipo: tipoCx, m, x: m.position.x, y: bx.min.y, z: m.position.z, altura: Math.max(0.3, Math.min(2, bx.max.y - bx.min.y)), quebrada: false, contagem: null,
-          sons: indexarSons(scriptsPeca[String(e.propriedades?.objeto_id)]), tabelaSons: sonsPeca });
+          sons: indexarSons(scriptsPeca[String(e.propriedades?.objeto_id)]), tabelaSons: sonsPeca, scripts: scriptsPeca[String(e.propriedades?.objeto_id)] });
       } else if (ehItem && !/CHECKPOINT|LEVELCRATE/i.test(e.tipo_original || '')) {
         itens.push({ e, m, pego: false, gira: /WUMPA/i.test(e.tipo_original || ''), tipo: /WUMPA/i.test(e.tipo_original || '') ? 'fruta' : 'outro' });
       }
@@ -758,6 +946,7 @@ async function iniciar() {
   };
   if (params.has('direto')) ui.cartao(); else { pausado = true; ui.abrir('telaTitulo', opcao); }
 
+  let entradaTeste = null;
   const laco = criarLacoFixo(cfg.laco_hz, (dt) => {
     const a = entrada.atualizar();
     if (ui.tela) return;   // titulo/pausa/controles: o menu tem o teclado
@@ -767,14 +956,20 @@ async function iniciar() {
     const iz = (a.cima ? 1 : 0) - (a.baixo ? 1 : 0);
     const mx = dir.x * ix + fwd.x * iz, mz = dir.z * ix + fwd.z * iz;
     const n = Math.hypot(mx, mz) || 1;
-    passoJogador(j, { x: mx / n * Math.min(1, Math.hypot(ix, iz)), z: mz / n * Math.min(1, Math.hypot(ix, iz)),
-      pular: entrada.apertou('pular'), girar: entrada.apertou('acao') }, dt, mundo);
+    const mov = entradaTeste || { x: mx / n * Math.min(1, Math.hypot(ix, iz)), z: mz / n * Math.min(1, Math.hypot(ix, iz)) };   // entradaTeste: gancho de teste (direcao no mundo)
+    passoJogador(j, { x: mov.x, z: mov.z, pular: entrada.apertou('pular'), girar: entrada.apertou('acao') }, dt, mundo);
     // sons do Crash (DoSound dos scripts COM_GENERIC_CHARACTER_*_JUMP, DOUBLE_JUMP, COM_CRASH_SPIN): um por evento do nucleo
     if (j.pulos > svCrash.pulos) {
       somCrash(j.tipoPulo === 'duplo' ? 'COM_GENERIC_CHARACTER_DOUBLE_JUMP'
         : Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP');
     }
-    if (j.giros > svCrash.giros) somCrash('COM_CRASH_SPIN');
+    // morte do Crash: criatura -> DEATH_POOF (DoParticle de COM_GENERIC_CHARACTER_DEFAULT_DEATH); explosao -> EXPLODE_1A (PROVISORIO)
+    if ((j.mortes || 0) > (svCrash.mortes || 0)) {
+      if (j.causaMorte === 'criatura') particulasScript(objetoCrash, 'COM_GENERIC_CHARACTER_DEFAULT_DEATH', j);
+      else if (j.causaMorte === 'explosao') soltarParticulas(13, j);
+    }
+    svCrash.mortes = j.mortes || 0;
+    if (j.giros > svCrash.giros) { somCrash('COM_CRASH_SPIN'); particulasScript(objetoCrash, 'COM_CRASH_SPIN', j, [3]); }
     svCrash.pulos = j.pulos; svCrash.giros = j.giros;
     for (const c of checkpoints) {
       const { x: cx, y: cy, z: cz } = c;
@@ -789,7 +984,7 @@ async function iniciar() {
       const p = it.m.position;
       if (Math.hypot(j.x - p.x, j.z - p.z) < 0.8 && Math.abs(j.y + 0.5 - p.y) < 1.2) {
         it.pego = true; it.m.visible = false; pontos++;
-        if (it.tipo === 'fruta') somarFrutas(1);
+        if (it.tipo === 'fruta') { somarFrutas(1); soltarParticulas(5, { x: p.x, y: p.y - 0.5, z: p.z }); }   // WUMPA_PICKUP (a fruta da fase nao tem script: PROVISORIO)
       }
     }
     // caixas (nucleo/caixas.js): giro/pulo em cima/toque pelas regras dos scripts; quique (cmd 523), frutas (cmd 512),
@@ -798,6 +993,12 @@ async function iniciar() {
     for (const c of ev.pisou) tocarScript(c.sons, c.tabelaSons, /_LANDED_ON$/);
     for (const c of ev.bipes) tocarScript(c.sons, c.tabelaSons, /_COUNTDOWN$/);
     for (const c of ev.quebrou) tocarScript(c.sons, c.tabelaSons, c.tipo === 'tnt' || c.tipo === 'nitro' ? /_EXPLODE$/ : /_CRATE_BREAK$/);
+    for (const c of ev.quebrou) {
+      const pc = { x: c.x, y: c.y, z: c.z };
+      if (c.tipo === 'tnt') particulasScript(c.scripts, /_EXPLODE$/, pc, [1, 13]);
+      else if (c.tipo === 'nitro') particulasScript(c.scripts, /_EXPLODE$/, pc, [2]);
+      else particulasScript(c.scripts, /_CRATE_BREAK$/, pc, [0]);
+    }
     for (const c of ev.quebrou) { c.m.visible = false; if (TIPOS_CAIXA[c.tipo].conta) placar.caixas++; pontos++; }
     somarFrutas(ev.frutas);
     placar.vidas += ev.vidas;
@@ -814,6 +1015,27 @@ async function iniciar() {
   window.__CEW_TESTE = {
     // gancho de teste: so para posicionar sem depender de tempo (skill 10, passo 5)
     posicionar(x, y, z) { Object.assign(j, { x, y, z, vx: 0, vy: 0, vz: 0, noChao: false }); },
+    entrada(d) { entradaTeste = d ? { x: d.x, z: d.z } : null; },
+    // parede (cilindro) mais perto do Crash com chao continuo ate ela: { x, y, z (partida a 3 m), dx, dz, dist }
+    acharParede() {
+      const y = j.y, meio = y + cfg.altura_jogador_m * 0.5;
+      let melhor = null;
+      for (let k = 0; k < 48; k++) {
+        const a = k / 48 * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a);
+        for (let d = 1; d <= 12; d += 0.25) {
+          if (mundo.parede(j.x, meio, j.z, dx, dz, d)) {
+            if (d < 3.5) break;
+            let ok = true;
+            for (let s = 0; s < d - 0.5; s += 0.5) { const h = mundo.chao(j.x + dx * s, y + 0.6, j.z + dz * s); if (h === null || Math.abs(h - y) > 0.45) { ok = false; break; } }
+            if (ok && (!melhor || d < melhor.d)) melhor = { d, dx, dz };
+            break;
+          }
+        }
+      }
+      if (!melhor) return null;
+      const p = 3;   // parte a 3 m da parede
+      return { x: j.x + melhor.dx * (melhor.d - p), y, z: j.z + melhor.dz * (melhor.d - p), dx: melhor.dx, dz: melhor.dz, dist: p };
+    },
     chao: (x, yTopo, z) => mundo.chao(x, yTopo, z),
     raioCamera: (ox, oy, oz, dx, dy, dz, d) => gradeCamera.raio(ox, oy, oz, dx, dy, dz, d),
     zonas: () => zonas.map((z) => ({ id: z.id, pedaco: z.pedaco, centro: z.centro.toArray(), m: z.m.toArray(), yaw_graus: z.yaw_graus, pitch_graus: z.pitch_graus })),
@@ -847,7 +1069,7 @@ async function iniciar() {
     ajustarMaterial(id, props) { let n = 0; cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { if (props.mapa === null) { o.material.map = null; delete props.mapa; } Object.assign(o.material, props); o.material.needsUpdate = true; n++; } }); return n; },
     amostrarPixel(x, y) { renderer.render(cena, camera); const g = renderer.getContext(); const px = new Uint8Array(4); g.readPixels(x, g.drawingBufferHeight - y, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return [...px]; },
     caixas: () => caixas.map((c) => ({ tipo: c.tipo, x: c.x, y: c.y, z: c.z, altura: c.altura, quebrada: c.quebrada, contagem: c.contagem })),
-    criaturas: () => criaturas.map((c) => ({ nome: c.nome, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes, raio: c.raio, raioSair: c.raioSair, raioDoScript: c.raioDoScript, velPersegue: c.velPersegue, scriptReacao: c.scriptReacao })),
+    criaturas: () => criaturas.map((c) => ({ morta: !!c.morta, toque: c.ultimoToque || null, flags: c.inst?.flags ?? null, script: c.script, mov: c.mov, andou: c.andou || 0, pontos: c.pontos?.length || 0, animacoes: c.animacoes, historico: c.historico, nome: c.nome, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes, raio: c.raio, raioSair: c.raioSair, raioDoScript: c.raioDoScript, velPersegue: c.velPersegue, scriptReacao: c.scriptReacao })),
   };
 
   let ultimo = performance.now();
@@ -858,6 +1080,7 @@ async function iniciar() {
       animar(dtQuadro);
       rolarTexturas(dtQuadro);
       atualizarCriaturas(dtQuadro);
+      atualizarParticulas(dtQuadro);
     }
     ultimo = agora;
     corpo.position.set(j.x, j.y + subidaY, j.z);
@@ -875,7 +1098,7 @@ async function iniciar() {
     $('pontos').textContent = String(pontos);
     $('estadoJogador').textContent = pausado ? 'pausado' : j.estado;
     const tela = ui.tela === 'telaTitulo' ? 'titulo' : ui.tela ? 'pausa' : 'jogo';
-    estado({ tela, jogador: resumoJogador(j), pontuacao: pontos, hud: { ...placar, aku: j.aku || 0, explosoes: explosoesTotal }, som: som.resumo() });
+    estado({ tela, jogador: resumoJogador(j), pontuacao: pontos, hud: { ...placar, aku: j.aku || 0, explosoes: explosoesTotal }, som: som.resumo(), particulas: { emissoes: statsP.emissoes, vivas: vivas.length, ultimas: statsP.sistemas.slice(-6) } });
     requestAnimationFrame(quadro);
   };
 
