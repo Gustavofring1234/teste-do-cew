@@ -44,3 +44,27 @@ for (const [causa, esperado] of [['criatura', /morte_generico:anim_14/], ['explo
     expect(obs.erros).toEqual([]);
   });
 }
+
+// Depois de reaparecer o Crash nao fica preso na ultima pose da morte: volta ao ocioso (COM_CRASH_IDLE), so ele toca no mixer e anda.
+test('apos reaparecer volta ao ocioso e anda (nao fica deitado)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const obs = observar(page);
+  await abrir(page, '/jogo.html');
+  expect(await page.evaluate(() => window.__CEW_TESTE.ferir('criatura'))).toBe(true);
+  await esperarEstado(page, (s) => s.jogador?.morrendo?.fase === 'subida', 15_000);
+  await esperarEstado(page, (s) => !s.jogador?.morrendo && s.jogador?.mortes === 1, 15_000);
+  const e = await esperarEstado(page, (s) => ['COM_CRASH_IDLE', 'COM_CRASH_RUN'].includes(s.animacao?.script), 15_000);
+  expect(e.animacao.historico.at(-1)).not.toMatch(/morte/);
+  const ativas = await page.evaluate(() => window.__CEW_TESTE.acoesAtivas());
+  expect(ativas.length).toBeGreaterThan(0);
+  expect(ativas.every((n) => !['anim_14', 'anim_654', 'anim_1206'].includes(n))).toBe(true);
+  // entrada liberada: anda
+  const x0 = e.jogador.x, z0 = e.jogador.z;
+  await page.locator('canvas').first().click({ position: { x: 5, y: 5 } });
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(1200);
+  await page.keyboard.up('KeyW');
+  const f = await esperarEstado(page, (s) => s.animacao?.script != null);
+  expect(Math.hypot(f.jogador.x - x0, f.jogador.z - z0)).toBeGreaterThan(1);
+  expect(obs.erros).toEqual([]);
+});

@@ -244,6 +244,30 @@ def sons_do_objeto(x: bytes) -> list[int]:
     return []
 
 
+# Maquina de estados completa de um script (para o interpretador do jogo, app/src/nucleo/maquina.js). Compacta:
+# estados [{b: bits, s: sub-script ou -1, mv: {t: tipo, alvo, f: floats} | None,
+#           c: [{b: bits, d: estado destino | None, k: {id, nao, p, i, l} | None, m: [[cmd, args...]]}]}]
+# Semantica (inferida dos dados, nao do executavel): cada estado roda o sub-script `s` (se houver) e testa seus corpos `c` em
+# ordem; o 1o cuja condicao vale executa os comandos e vai para `d`. "Next" (cond 0) vale quando o sub-script terminou (ou nao ha);
+# um estado sem corpos (bits & 0x1F == 0) e terminal.
+def maquina(s: dict) -> dict:
+    estados = []
+    for e in s.get("estados", []):
+        mv = None
+        if e.get("movimento"):
+            fl = e["movimento"]["floats"]
+            alvo = struct.unpack("<I", struct.pack("<f", fl[0]))[0] if fl and 0 < abs(fl[0]) < 1e-38 else None
+            mv = {"t": e["movimento"]["bits"] & 0xFF, "alvo": alvo, "f": [round(v, 4) for v in (fl[1:] if alvo is not None else fl)]}
+        corpos = []
+        for c in e.get("corpos", []):
+            cd = c.get("condicao")
+            corpos.append({"b": c["bits"], "d": c.get("estado_destino"),
+                           "k": cd and {"id": cd["id"], "nao": cd["nao"], "p": cd["parametro"], "i": round(cd["intervalo"], 4), "l": round(cd["limiar"], 4)},
+                           "m": [[k["id"], *k["args"]] for k in c.get("comandos", [])]})
+        estados.append({"b": e["bits"], "s": e["script"], "mv": mv, "c": corpos})
+    return {"inicial": s.get("inicial", 0), "estados": estados}
+
+
 def subscripts(s: dict, scr: dict[int, bytes], anims: list[int], limite: int = 40) -> list[dict]:
     """Scripts que os estados chamam (campo script >= 0 do estado), em largura, sem repetir: nome e DoAnims de cada um.
     Ex.: COM_GLOBAL_CRAB_START -> estado 3 roda COM_GLOBAL_CRAB_IDLE (DoAnim slot 7 -> anim 32)."""
@@ -261,7 +285,7 @@ def subscripts(s: dict, scr: dict[int, bytes], anims: list[int], limite: int = 4
                 continue
             if sub["tipo"] != "principal":
                 continue
-            item = {"script": sid, "nome": sub["nome"], "doanim": doanims(sub, anims)}
+            item = {"script": sid, "nome": sub["nome"], "doanim": doanims(sub, anims), "maquina": maquina(sub)}
             if distancias_crash(sub):
                 item["distancia_crash"] = distancias_crash(sub)
             if movimentos(sub):
@@ -294,7 +318,7 @@ def scripts_da_fase(fase: bytes, default: bytes | None = None) -> dict:
                 for m in cab.get("principais", []) if cab["tipo"] == "cabecalho" else [h]:
                     if m in scr:
                         s = ler_script(scr[m])
-                        item = {"slot": slot, "script": m, "nome": s.get("nome"), "doanim": doanims(s, anims),
+                        item = {"slot": slot, "script": m, "nome": s.get("nome"), "doanim": doanims(s, anims), "maquina": maquina(s),
                                 "subscripts": subscripts(s, scr, anims)}
                         if distancias_crash(s):
                             item["distancia_crash"] = distancias_crash(s)
@@ -307,6 +331,32 @@ def scripts_da_fase(fase: bytes, default: bytes | None = None) -> dict:
     return objetos
 
 
+# Rotas das instancias (layer 0 do .rm2): subsecao 3 = posicoes (vec4), subsecao 4 = caminhos (u32 n + n x vec4 + sobra);
+# a instancia aponta para os ids em `ligacoes` (posicoes/caminhos). Conferido: 69 posicoes e 2 caminhos na praia.
+def rotas_da_fase(fase: bytes) -> dict:
+    top = _secoes(fase)
+    posicoes, caminhos = {}, {}
+    for camada in range(8):
+        if len(top.get(camada, b"")) < 12:
+            continue
+        sub = _secoes(top[camada])
+        for ident, x in _itens(sub.get(3, b"")):
+            if len(x) >= 12:
+                posicoes[f"{camada}:{ident}"] = [round(v, 4) for v in struct.unpack_from("<3f", x, 0)]
+        for ident, x in _itens(sub.get(4, b"")):
+            n = struct.unpack_from("<I", x, 0)[0]
+            if 0 < n < 4096 and 4 + 16 * n <= len(x):
+                caminhos[f"{camada}:{ident}"] = [[round(v, 4) for v in struct.unpack_from("<3f", x, 4 + 16 * i)] for i in range(n)]
+    return {"posicoes": posicoes, "caminhos": caminhos}
+
+
+def _itens(b: bytes):
+    if len(b) < 12:
+        return
+    for k, v in _secoes(b).items():
+        yield k, v
+
+
 def main(argv: list[str]) -> int:
     import json
     import sys
@@ -316,7 +366,8 @@ def main(argv: list[str]) -> int:
         return 2
     fase, default, saida = map(Path, argv)
     objs = scripts_da_fase(fase.read_bytes(), default.read_bytes())
-    doc = {"schema_version": "1.0", "gerado_por": "cew", "fase": fase.name,
+    rotas = rotas_da_fase(fase.read_bytes())
+    doc = {"rotas": rotas, "schema_version": "1.0", "gerado_por": "cew", "fase": fase.name,
            "conversor": "projeto:conversores/tt/twinsanity_scripts.py",
            "convencao": "por objeto: scripts por slot (secao 10/1) e as animacoes (ids da secao 10/2, = anim_<id> no GLB) que cada DoAnim toca",
            "objetos": objs}

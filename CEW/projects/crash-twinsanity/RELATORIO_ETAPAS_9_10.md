@@ -658,3 +658,12 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
 - Ligado por padrao: ao entrar numa zona a camera gira pelo caminho mais curto no tempo de mistura dela (zona sem yaw = mantem).
   `?cam_yaw=0` desliga, `?cam_yaw_ajuste=graus` soma ajuste. Teste `tests/camera_yaw.spec.js` (zonas beach#9 e #7).
 - Sub-cameras (trilho/spline/ponto): nao feitas — a camada de dados so traz as zonas retangulares (tipo/tipo2 sempre null); formato dos trilhos nao decodificado.
+
+### Atualizacao 21b — correcao: Crash preso na pose da morte depois de reaparecer
+- Causa: a acao da morte (LoopOnce + clampWhenFinished) continuava com peso 1 no mixer depois do checkpoint e vencia o ocioso.
+  Correcao: ao reaparecer `mixer.stopAllAction()`, zera script/clipe atuais, restaura opacidade/halo e os contadores de eventos
+  (aterrissagem/pulo/giro) e forca o ocioso no quadro seguinte (historico registra `reaparecer`). `__CEW_TESTE.acoesAtivas()`.
+- Teste (`morte.spec.js`): dano de criatura -> morte -> reaparece -> `animacao.script` volta a COM_CRASH_IDLE/RUN, so clipes
+  de ocio/corrida ativos no mixer (nenhum anim_14/654/1206) e o Crash anda com a tecla W.
+- Nota: pelo modelo "1o corpo cujo teste vale" (ver Atualizacao 22), o estado 0 de COM_CRASH_DEFAULT_DEATH (primeiro corpo = Else)
+  sempre cairia no ramo generico (sub-script 25); os outros ramos (653/654, 1206, estado 11) podem ser codigo morto.

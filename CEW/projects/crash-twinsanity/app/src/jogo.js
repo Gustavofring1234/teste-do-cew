@@ -580,7 +580,12 @@ async function iniciar() {
   const animarMorte = (dt) => {
     const m = j.morrendo;
     if (!m) {
-      if (faseMortePassada) { faseMortePassada = null; scriptAtual = null; acaoAtual = null; halo.visible = false; opacidadeCrash(1); subidaY = 0; }
+      if (faseMortePassada) {
+        // reaparecer: para TODAS as acoes (a da morte fica presa na ultima pose com clampWhenFinished) e forca o ocioso
+        faseMortePassada = null; mixer?.stopAllAction(); scriptAtual = null; acaoAtual = null; clipeAtual = null;
+        halo.visible = false; opacidadeCrash(1); subidaY = 0; vistos.noChao = j.noChao; vistos.pulos = j.pulos; vistos.giros = j.giros;
+        historico.push('reaparecer'); estado({ animacao: { estado: j.estado, script: null, clipe: null, historico: [...historico] } });
+      }
       return false;
     }
     const f = faseMorte(m);
@@ -812,6 +817,7 @@ async function iniciar() {
     chao: (x, yTopo, z) => mundo.chao(x, yTopo, z),
     raioCamera: (ox, oy, oz, dx, dy, dz, d) => gradeCamera.raio(ox, oy, oz, dx, dy, dz, d),
     zonas: () => zonas.map((z) => ({ id: z.id, pedaco: z.pedaco, centro: z.centro.toArray(), m: z.m.toArray(), yaw_graus: z.yaw_graus, pitch_graus: z.pitch_graus })),
+    acoesAtivas: () => (mixer ? mixer._actions.filter((a) => a.isRunning() && a.getEffectiveWeight() > 0.01).map((a) => a.getClip().name) : []),
     camera: () => ({ frac: cam.frac, dist: cam.dist, yaw: cam.yaw, pitch: cam.pitch, pos: camera.position.toArray(), zona: cam.zona ? `${cam.zona.pedaco}#${cam.zona.id}` : null }),
     // area mortal: ponto (x, y, z) sobre o triangulo mortal horizontal mais proximo do Crash (y = altura da superficie)
     pontoMortal(tipo = 'afogar') {
