@@ -7,7 +7,7 @@ import { carregarManifesto, estado, pronto, Audio } from './manifesto.js';
 import { CORES } from './cena.js';
 import { criarInterface } from './interface.js';
 import { criarLacoFixo } from './nucleo/laco.js';
-import { criarJogador, passoJogador, resumoJogador, ferirJogador, quicarJogador } from './nucleo/jogador.js';
+import { criarJogador, passoJogador, resumoJogador, ferirJogador, quicarJogador, faseMorte } from './nucleo/jogador.js';
 import { passoCaixas, tipoDaCaixa, TIPOS_CAIXA, GRAVIDADE_QUIQUE } from './nucleo/caixas.js';
 import { indexarSons, escolherSons, volumePorDistancia } from './nucleo/sons.js';
 import { criarSom } from './adaptadores/som.js';
@@ -215,7 +215,12 @@ async function iniciar() {
   const indiceColisao = (await json('./dados/colisao/indice.json')).pedacos;
   // tabela de superficies do jogo (Default.rm2): so colide com o Crash o tipo com o bit 0x40 (FUN_0024a028);
   // agua (12) e outros passam, barreira invisivel (27) bloqueia
-  const solida = new Set((await json('./dados/colisao/superficies.json')).superficies.filter((x) => x.solido_jogador).map((x) => x.id));
+  const tabelaSup = (await json('./dados/colisao/superficies.json')).superficies;
+  const solida = new Set(tabelaSup.filter((x) => x.solido_jogador).map((x) => x.id));
+  // superficies que matam: bit 9 dos flags (efeito de contato, FUN_00135af8/FUN_00135c58 -> FUN_00140958) com dano 100 no bloco
+  // de efeito (+0x40, FUN_0027e5d0): tipos 3, 4, 5, 23 (fundo do mar), 26. `?perigo=0` desliga (conferencia).
+  const mortais = new Set(tabelaSup.filter((x) => x.mortal).map((x) => x.id));
+  const trisMortais = [], trisAfogar = [];   // 23 = fundo do mar (afogar); 3, 4, 5, 26 = outras superficies mortais
   let passaveis = 0;
   const verColisao = new URLSearchParams(location.search).get('colisao') === 'ver';
   const tris = [];
@@ -265,6 +270,7 @@ async function iniciar() {
     }
     for (let i = 0; i < n; i++) {
       supTotal[sup[i]] = (supTotal[sup[i]] || 0) + 1;
+      if (mortais.has(sup[i])) for (let k = 0; k < 9; k++) (sup[i] === 23 ? trisAfogar : trisMortais).push(local[9 * i + k]);
       if (!solida.has(sup[i])) { passaveis++; continue; }
       if (sup[i] === BARREIRA && paredesAbertas.length) {
         const cx = (f[9 * i] + f[9 * i + 3] + f[9 * i + 6]) / 3, cy = (f[9 * i + 1] + f[9 * i + 4] + f[9 * i + 7]) / 3, cz = (f[9 * i + 2] + f[9 * i + 5] + f[9 * i + 8]) / 3;
@@ -283,7 +289,14 @@ async function iniciar() {
     }
   }));
   const mundo = criarColisao(new Float32Array(tris), { celula: 2 });
-  estado({ colisao_fonte: { pecas_sem_colisao: semColisao, superficies: supTotal, passaveis, barreiras_de_carregamento_abertas: barreirasAbertas } });
+  // area mortal: os pes tocam (ou ja passaram um pouco de) um triangulo de superficie mortal
+  const gradePerigo = trisMortais.length ? criarColisao(new Float32Array(trisMortais), { celula: 2 }) : null;
+  const gradeAfogar = trisAfogar.length ? criarColisao(new Float32Array(trisAfogar), { celula: 2 }) : null;
+  const toca = (g, x, y, z) => { const h = g?.chao(x, y + 0.6, z); return h != null && y - h <= 0.35; };
+  if (new URLSearchParams(location.search).get('perigo') !== '0' && (gradePerigo || gradeAfogar)) {
+    mundo.perigo = (x, y, z) => (toca(gradeAfogar, x, y, z) ? 'afogar' : toca(gradePerigo, x, y, z) ? 'superficie' : null);
+  }
+  estado({ colisao_fonte: { pecas_sem_colisao: semColisao, superficies: supTotal, passaveis, barreiras_de_carregamento_abertas: barreirasAbertas, mortais: [...mortais], triangulos_mortais: (trisMortais.length + trisAfogar.length) / 9 } });
 
   // ------------------------------------------------------------ modelos dos objetos (dados/objetos/<pedaco>.json:
   // objeto -> OGI -> skin/modelo rigido, conversores/tt/twinsanity_objetos_modelos.py). Sem modelo: marcador.
@@ -543,8 +556,57 @@ async function iniciar() {
   const animDoScript = (nome) => scriptsCrash.find((x) => x.nome === nome && x.doanim.some((d) => d.animacoes.length))
     ?.doanim.find((d) => d.animacoes.length);
   if (modeloCrash?.userData.clipes.length && scriptsCrash.length) mixer = new THREE.AnimationMixer(modeloCrash);
+  // morte (scripts COM_CRASH_DEFAULT_DEATH / COM_CRASH_FALLING_DEATH): fase 'queda' toca o slot 82 (anim 654), 'anjo' o slot 83
+  // (anim 1206, 3 s: o Crash flutua), 'subida' sobe e some. Nao ha objeto/modelo "anjo" nos dados do jogo (nenhuma string ANGEL
+  // nos .rm2/.sm2): o anjo e o proprio Crash na anim 1206 + um halo sintetico (PROVISORIO).
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 8, 24), new THREE.MeshBasicMaterial({ color: 0xfff080, transparent: true }));
+  halo.rotation.x = Math.PI / 2; halo.visible = false; corpo.add(halo);
+  const matsCrash = [];
+  corpo.traverse((o) => { if (o.isMesh && o !== halo) for (const m of [].concat(o.material)) if (!matsCrash.includes(m)) { m.userData.t0 = m.transparent; matsCrash.push(m); } });
+  const opacidadeCrash = (v) => { for (const m of matsCrash) { m.transparent = v < 1 || !!m.userData.t0; m.opacity = v; } };
+  let faseMortePassada = null, subidaY = 0;
+  // anim de um slot nos scripts da morte (COM_CRASH_DEFAULT_DEATH e seus sub-scripts, ex.: o generico id 25)
+  const animDoSlot = (slot) => {
+    const sd = scriptsCrash.find((x) => x.nome === 'COM_CRASH_DEFAULT_DEATH');
+    for (const sc of [sd, ...(sd?.subscripts || [])]) {
+      const d = sc?.doanim.find((q) => q.slots.includes(slot) && q.animacoes.length);
+      if (d) return d;
+    }
+    return null;
+  };
+  const animarMorte = (dt) => {
+    const m = j.morrendo;
+    if (!m) {
+      if (faseMortePassada) { faseMortePassada = null; scriptAtual = null; acaoAtual = null; halo.visible = false; opacidadeCrash(1); subidaY = 0; }
+      return false;
+    }
+    const f = faseMorte(m);
+    const chave = `${m.cena}:${f.indice}`;
+    if (chave !== faseMortePassada) {
+      faseMortePassada = chave;
+      const d = f.slot != null ? animDoSlot(f.slot) : null;
+      const clipe = d && modeloCrash?.userData.clipes.find((c) => c.name === `anim_${d.animacoes[0]}`);
+      if (clipe && mixer) {
+        const nova = mixer.clipAction(clipe); nova.reset(); nova.setLoop(THREE.LoopOnce, 1); nova.clampWhenFinished = true; nova.play();
+        if (acaoAtual && acaoAtual !== nova) acaoAtual.crossFadeTo(nova, Math.max(0.05, d.mistura_s), false);
+        acaoAtual = nova;
+      }
+      scriptAtual = 'COM_CRASH_DEFAULT_DEATH'; if (f.slot != null) clipeAtual = clipe?.name ?? null;
+      historico.push(`morte_${f.fase}:${f.slot != null ? clipe?.name ?? '-' : '-'}`);
+      estado({ animacao: { estado: 'morrendo', script: scriptAtual, clipe: clipeAtual, fase: f.fase, cena: m.cena, historico: [...historico] } });
+    }
+    halo.visible = m.cena === 'anjo' && f.fase !== 'queda';
+    halo.position.y = 2.1;
+    if (f.fase === 'lancado') subidaY = 1.5 * Math.sin(Math.min(1, f.t / 1.36) * Math.PI);   // arremessado (movimento tipo 42: PROVISORIO)
+    if (f.fase === 'subida') {
+      subidaY = (m.cena === 'anjo' ? 2.0 * f.t : 0);   // anjo sobe 2 m/s (PROVISORIO; o movimento tipo 42 do estado 7 nao foi decodificado)
+      opacidadeCrash(Math.max(0, 1 - f.t / (m.cena === 'generico' ? 0.5 : 1.2)));
+    }
+    if (mixer) mixer.update(dt);
+    return true;
+  };
   const animar = (dt) => {
-    if (!mixer) return;
+    if (animarMorte(dt) || !mixer) return;
     let nome = scriptDoEstado();
     // pulo e giro sao eventos (como no original, o botao dispara o script): valem mesmo se o estado ja mudou
     // entre dois quadros; e o clipe de uma vez segue ate o fim antes do proximo estado (ex.: pulo -> queda)
@@ -652,7 +714,7 @@ async function iniciar() {
   // contadores do HUD: frutas (Wumpa), caixas quebradas/total, vidas. Provisorios (configuracoes.json, fonte manual):
   // vidas iniciais e +1 vida a cada frutas_por_vida frutas; caixa de vida = +1; cair do mapa = -1 (sem fim de jogo ainda)
   const placar = { frutas: 0, caixas: 0, caixasTotal: 0, vidas: cfg.vidas_iniciais ?? 4 };
-  let quedasVistas = 0, danosVistos = 0;
+  let mortesVistas = 0;
   let explosoesAtivas = [], explosoesTotal = 0;
   const geoExplosao = new THREE.SphereGeometry(0.5, 16, 12);
   const mostrarExplosao = (e) => {
@@ -719,7 +781,7 @@ async function iniciar() {
     if (ev.aku) j.aku = Math.min(3, (j.aku || 0) + ev.aku);
     if (ev.quique) quicarJogador(j, ev.quique, GRAVIDADE_QUIQUE);
     for (const e of ev.explosoes) mostrarExplosao(e);
-    if (ev.ferir) ferirJogador(j);
+    if (ev.ferir) ferirJogador(j, 'explosao');
     explosoesAtivas = explosoesAtivas.filter((x) => { x.t += dt; x.m.scale.setScalar(0.5 + x.t * 8); x.m.material.opacity = Math.max(0, 0.8 - x.t * 2); if (x.t > 0.4) { cena.remove(x.m); return false; } return true; });
     // TNT em contagem pisca (3, 2, 1)
     for (const c of caixas) if (c.contagem != null && !c.quebrada) c.m.visible = Math.floor(c.contagem * (c.contagem < 1 ? 8 : 4)) % 2 === 0;
@@ -730,6 +792,23 @@ async function iniciar() {
     // gancho de teste: so para posicionar sem depender de tempo (skill 10, passo 5)
     posicionar(x, y, z) { Object.assign(j, { x, y, z, vx: 0, vy: 0, vz: 0, noChao: false }); },
     chao: (x, yTopo, z) => mundo.chao(x, yTopo, z),
+    // area mortal: ponto (x, y, z) sobre o triangulo mortal horizontal mais proximo do Crash (y = altura da superficie)
+    pontoMortal(tipo = 'afogar') {
+      let melhor = null, dm = Infinity;
+      const t = tipo === 'afogar' ? trisAfogar : trisMortais, g = tipo === 'afogar' ? gradeAfogar : gradePerigo;
+      for (let i = 0; i < t.length; i += 9) {
+        const ex = t[i + 3] - t[i], ey = t[i + 4] - t[i + 1], ez = t[i + 5] - t[i + 2], fx = t[i + 6] - t[i], fy = t[i + 7] - t[i + 1], fz = t[i + 8] - t[i + 2];
+        const ny = ez * fx - ex * fz, l = Math.hypot(ey * fz - ez * fy, ny, ex * fy - ey * fx) || 1;
+        if (Math.abs(ny / l) < 0.9) continue;
+        const cx = (t[i] + t[i + 3] + t[i + 6]) / 3, cy = (t[i + 1] + t[i + 4] + t[i + 7]) / 3, cz = (t[i + 2] + t[i + 5] + t[i + 8]) / 3;
+        const d = Math.hypot(cx - j.x, cz - j.z);
+        const topo = mundo.chao(cx, cy + 40, cz);      // sem chao solido por cima (o fundo do mar passa por baixo da praia)
+        if (d < dm && g.chao(cx, cy + 0.1, cz) !== null && topo !== null && Math.abs(topo - cy) < 0.05) { dm = d; melhor = { x: cx, y: cy, z: cz, distancia: d }; }
+      }
+      return melhor;
+    },
+    ferir: (causa) => ferirJogador(j, causa),   // teste: dano com causa (cena de morte propria)
+    perigo: (x, y, z) => mundo.perigo?.(x, y, z) || null,
     parede: (x, y, z, dx, dz, dist) => mundo.parede(x, y, z, dx, dz, dist),
     // depuracao: o que esta sob um ponto da tela (coordenadas normalizadas -1..1)
     oQueHa(nx, ny) {
@@ -754,7 +833,7 @@ async function iniciar() {
       atualizarCriaturas(dtQuadro);
     }
     ultimo = agora;
-    corpo.position.set(j.x, j.y, j.z);
+    corpo.position.set(j.x, j.y + subidaY, j.z);
     // giro: com o clipe do original (COM_CRASH_SPIN, raiz gira em Y) o corpo so segue a guinada; sem ele, giro sintetico
     const giroSintetico = j.giro > 0 && !(scriptAtual === 'COM_CRASH_SPIN' && clipeAtual);
     corpo.rotation.y = j.guinada + (giroSintetico ? (1 - j.giro / cfg.duracao_giro_s) * Math.PI * 6 : 0);
@@ -762,8 +841,8 @@ async function iniciar() {
     posicionarCamera(true, dtQuadro || 1 / 60);
     ceu.position.copy(camera.position);
     renderer.render(cena, camera);
-    if (j.quedas > quedasVistas) { placar.vidas = Math.max(0, placar.vidas - (j.quedas - quedasVistas)); quedasVistas = j.quedas; }
-    if ((j.danos || 0) > danosVistos) { placar.vidas = Math.max(0, placar.vidas - (j.danos - danosVistos)); danosVistos = j.danos; }
+    // cada morte (queda, superficie mortal, dano sem Aku Aku) custa uma vida
+    if ((j.mortes || 0) > mortesVistas) { placar.vidas = Math.max(0, placar.vidas - (j.mortes - mortesVistas)); mortesVistas = j.mortes; }
     som.pausar(pausado || !!ui.tela);
     ui.hud(placar);
     $('pontos').textContent = String(pontos);

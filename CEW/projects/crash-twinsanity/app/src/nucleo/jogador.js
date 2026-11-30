@@ -6,7 +6,53 @@
 //   mundo.chao(x, yTopo, z) -> altura do chao abaixo de yTopo, ou null se nao houver;
 //   mundo.parede(x, y, z, dx, dz, distancia) -> true se houver parede no caminho.
 
-export const ESTADOS = Object.freeze(['parado', 'andando', 'ocioso', 'pulando', 'caindo', 'girando']);
+export const ESTADOS = Object.freeze(['parado', 'andando', 'ocioso', 'pulando', 'caindo', 'girando', 'morrendo']);
+
+// Morte do Crash (Atualizacoes 18/19). O script COM_CRASH_DEFAULT_DEATH (secao 10/1 da fase, id 4895) tem 4 ramos escolhidos
+// por bits do estado do personagem (obj+0x84 -> +0x30, condicoes 593/594/596/610/611/625/626/638 lidas em 0x12cxxx-0x12dxxx):
+//   - ramo "padrao" (estados 2->3->6->7->8->10): anim 653/654 (slots 81/82), timers 0,5 s + 2,82 s + 1,2 s, movimento tipo 42
+//     (floats -20 e 40) e depois cmd 517 (fim: recoloca no checkpoint); a anim 1206 (slot 83, 3 s) e o ramo do estado 16;
+//   - ramo "generico" (sub-script COM_GENERIC_CHARACTER_DEFAULT_DEATH, id 25): anims por bits (611: bit 1 -> slot 5; 625: bit 25 ->
+//     slot 4; 638: bits 3|22 -> slot 3; senao slot 2 ou 1 = anim 14, 1,28 s);
+//   - ramo do bit 7 (cond 610, estado 11): cria objetos (cmd 8/1/94) e silencia (slots 6, 7 e 3 sem animacao).
+// COM_CRASH_FALLING_DEATH (id 21): sem animacao nem timer. A correspondencia causa -> ramo e PROVISORIA: o que seta cada bit do
+// estado nao foi lido. Cenas aqui: fases [{fase, dur, slot}] (slot = indice da lista de animacoes do objeto, null = sem animacao).
+export const MORTE = Object.freeze({
+  queda: [{ fase: 'subida', dur: 0.8 }],                                                               // FALLING_DEATH (0,8 s: PROVISORIO)
+  anjo: [{ fase: 'queda', dur: 0.5, slot: 82 }, { fase: 'anjo', dur: 2.82, slot: 83 }, { fase: 'subida', dur: 1.2 }],   // afogar, superficies mortais
+  generico: [{ fase: 'generico', dur: 1.28, slot: 1 }, { fase: 'subida', dur: 0.5 }],                 // criatura (sub-script 25, anim 14)
+  explosao: [{ fase: 'lancado', dur: 1.36, slot: 82 }, { fase: 'subida', dur: 1.2 }],                // TNT/nitro: lancado (movimento tipo 42)
+});
+export const CENA_DA_CAUSA = Object.freeze({ queda: 'queda', afogar: 'anjo', superficie: 'anjo', criatura: 'generico', explosao: 'explosao' });
+export const duracaoMorte = (causa) => MORTE[CENA_DA_CAUSA[causa] || 'anjo'].reduce((a, f) => a + f.dur, 0);
+// fase atual: { fase, t (dentro da fase), indice, slot }
+export function faseMorte(m) {
+  const fases = MORTE[CENA_DA_CAUSA[m.causa] || 'anjo'];
+  let t = m.t;
+  for (let i = 0; i < fases.length; i++) {
+    if (t < fases[i].dur || i === fases.length - 1) return { fase: fases[i].fase, t, indice: i, slot: fases[i].slot ?? null };
+    t -= fases[i].dur;
+  }
+}
+
+// Comeca a morte (causa: 'queda', 'afogar', 'superficie', 'criatura', 'explosao'): conta a morte e trava o corpo;
+// passoJogador conclui no checkpoint.
+export function matarJogador(j, causa) {
+  if (j.morrendo) return false;
+  j.morrendo = { causa, cena: CENA_DA_CAUSA[causa] || 'anjo', t: 0, dur: duracaoMorte(causa) };
+  j.mortes = (j.mortes || 0) + 1;
+  j.causaMorte = causa;
+  j.mortesPorCausa = { ...(j.mortesPorCausa || {}), [causa]: ((j.mortesPorCausa || {})[causa] || 0) + 1 };
+  if (causa === 'queda') j.quedas++;
+  else if (causa === 'criatura' || causa === 'explosao') j.danos = (j.danos || 0) + 1;
+  Object.assign(j, { vx: 0, vy: 0, vz: 0, giro: 0, estado: 'morrendo' });
+  return true;
+}
+
+function renascer(j) {
+  Object.assign(j, { x: j.checkpoint.x, y: j.checkpoint.y, z: j.checkpoint.z, guinada: j.checkpoint.guinada,
+    vx: 0, vy: 0, vz: 0, noChao: false, giro: 0, tipoPulo: null, morrendo: null, invulneravel: 1.5 });
+}
 
 export function criarJogador(spawn, cfg) {
   return {
@@ -40,6 +86,12 @@ function aproximar(atual, alvo, passoMax) {
 // Um passo de logica (dt em segundos). entrada = { x, z, pular (apertou), girar (apertou) }.
 export function passoJogador(j, entrada, dt, mundo) {
   const c = j.cfg;
+  if (j.morrendo) {                       // sem controle: so a linha do tempo da morte e depois o checkpoint
+    j.morrendo.t += dt;
+    j.estado = 'morrendo';
+    if (j.morrendo.t >= j.morrendo.dur) { renascer(j); j.estado = 'parado'; }
+    return j;
+  }
   const dir = aplicarZonaMorta(entrada.x || 0, entrada.z || 0, c.zona_morta_analogico_fracao);
   const temDirecao = dir.x !== 0 || dir.z !== 0;
 
@@ -106,16 +158,15 @@ export function passoJogador(j, entrada, dt, mundo) {
   }
 
   // queda para fora da fase (FUN_00151758: y < -120 dispara o evento 0xb) -> volta ao checkpoint
-  if (j.y < c.queda_morte_y_m) {
-    Object.assign(j, { x: j.checkpoint.x, y: j.checkpoint.y, z: j.checkpoint.z, guinada: j.checkpoint.guinada,
-      vx: 0, vy: 0, vz: 0, noChao: false, giro: 0, tipoPulo: null });
-    j.quedas++;
-  }
+  if (j.y < c.queda_morte_y_m) matarJogador(j, 'queda');
+  // superficie mortal (bit 9 dos flags + dano 100 na tabela do Default.rm2): tocar = morte. mundo.perigo(x, y, z) -> causa ('afogar' | 'superficie') ou null
+  else if (mundo.perigo && mundo.perigo(j.x, j.y, j.z)) matarJogador(j, mundo.perigo(j.x, j.y, j.z));
 
   // estado (o ocioso vem do original: parado por mais de 0,35 s)
   const andandoRapido = Math.hypot(j.vx, j.vz) > 0.2;
   j.tempoParado = (!andandoRapido && !temDirecao && j.noChao) ? j.tempoParado + dt : 0;
-  if (j.giro > 0) j.estado = 'girando';
+  if (j.morrendo) j.estado = 'morrendo';
+  else if (j.giro > 0) j.estado = 'girando';
   else if (!j.noChao) j.estado = j.vy > 0 ? 'pulando' : 'caindo';
   else if (andandoRapido) j.estado = 'andando';
   else j.estado = j.tempoParado > c.tempo_ocioso_s ? 'ocioso' : 'parado';
@@ -135,13 +186,11 @@ export function quicarJogador(j, altura, gravidade) {
 // Dano (encostou numa criatura que ataca sem estar girando): perde a vida e volta ao checkpoint, como a queda.
 // PROVISORIO: o efeito do ataque no original (Aku Aku, invencibilidade, animacao de morte) ainda nao foi lido.
 // Mascara Aku Aku (caixa AKUAKU, cmd 8): cada uma absorve um dano e da 1,5 s sem dano (PROVISORIO).
-export function ferirJogador(j) {
+export function ferirJogador(j, causa = 'criatura') {
+  if (j.morrendo) return false;
   if ((j.invulneravel || 0) > 0) return false;
   if ((j.aku || 0) > 0) { j.aku--; j.invulneravel = 1.5; return false; }
-  Object.assign(j, { x: j.checkpoint.x, y: j.checkpoint.y, z: j.checkpoint.z, guinada: j.checkpoint.guinada,
-    vx: 0, vy: 0, vz: 0, noChao: false, giro: 0, tipoPulo: null });
-  j.danos = (j.danos || 0) + 1;
-  j.invulneravel = 1.5;
+  matarJogador(j, causa);
   return true;
 }
 
@@ -149,5 +198,6 @@ export function ferirJogador(j) {
 export function resumoJogador(j) {
   const r = (v) => Math.round(v * 1000) / 1000;
   return { x: r(j.x), y: r(j.y), z: r(j.z), vy: r(j.vy), guinada: r(j.guinada), noChao: j.noChao, estado: j.estado,
+    mortes: j.mortes || 0, mortesPorCausa: j.mortesPorCausa || {}, causaMorte: j.causaMorte || null, morrendo: j.morrendo ? { causa: j.morrendo.causa, cena: j.morrendo.cena, t: r(j.morrendo.t), dur: r(j.morrendo.dur), fase: faseMorte(j.morrendo).fase } : null,
     pulos: j.pulos, pulosDuplos: j.pulosDuplos || 0, danos: j.danos || 0, aku: j.aku || 0, quiques: j.quiques || 0, tipoPulo: j.tipoPulo || null, giros: j.giros, quedas: j.quedas };
 }

@@ -2,7 +2,7 @@
 // Usa as constantes publicadas em web/dados/configuracoes.json e um mundo simples (chao plano + uma parede).
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { criarJogador, passoJogador, aplicarZonaMorta, quicarJogador, ferirJogador } from '../src/nucleo/jogador.js';
+import { criarJogador, passoJogador, aplicarZonaMorta, quicarJogador, ferirJogador, faseMorte, duracaoMorte, matarJogador } from '../src/nucleo/jogador.js';
 import { passoCaixas, tipoDaCaixa, GRAVIDADE_QUIQUE } from '../src/nucleo/caixas.js';
 import { indexarSons, escolherSons, volumePorDistancia } from '../src/nucleo/sons.js';
 import { BIPES_TNT_S } from '../src/nucleo/caixas.js';
@@ -78,6 +78,38 @@ caso('cair para fora da fase (y < -120) volta ao checkpoint', () => {
   rodar(j, {}, 0.1);
   rodar(j, { x: -1 }, 30);                 // anda para fora do chao (x < -50) e cai
   assert.ok(j.quedas >= 1, `quedas=${j.quedas}`);
+});
+
+caso('area mortal: tocar a superficie mata, toca a linha do tempo da morte e volta ao checkpoint', () => {
+  const mundoPerigo = { ...mundo, perigo: (x, y, z) => (x > 5 && y < 0.2 ? 'superficie' : null) };
+  const j = criarJogador({ x: 0, y: 0, z: 0 }, cfg);
+  for (let t = 0; t < 0.1; t += dt) passoJogador(j, {}, dt, mundoPerigo);
+  for (let t = 0; t < 2 && !j.morrendo; t += dt) passoJogador(j, { x: 1 }, dt, mundoPerigo);    // anda ate x > 5
+  assert.equal(j.mortes, 1); assert.equal(j.causaMorte, 'superficie'); assert.equal(j.estado, 'morrendo');
+  const x0 = j.x;
+  passoJogador(j, { x: 1 }, dt, mundoPerigo);
+  assert.equal(j.x, x0, 'morrendo nao anda');
+  const fases = new Set();
+  for (let t = 0; t < 6 && j.morrendo; t += dt) { fases.add(faseMorte(j.morrendo).fase); passoJogador(j, {}, dt, mundoPerigo); }
+  assert.deepEqual([...fases], ['queda', 'anjo', 'subida']);
+  assert.equal(j.morrendo, null); assert.ok(Math.abs(j.x) < 1e-6, `x=${j.x}`);   // checkpoint = spawn
+  assert.ok(Math.abs(duracaoMorte('afogar') - 4.52) < 1e-9); assert.ok(duracaoMorte('queda') < 1);
+  assert.equal(j.mortes, 1, 'uma morte so');
+});
+
+caso('cada causa tem a sua cena de morte (anjo, generico, lancado, queda) e a causa fica registrada', () => {
+  const cenas = {};
+  for (const causa of ['afogar', 'superficie', 'criatura', 'explosao', 'queda']) {
+    const j = criarJogador({ x: 0, y: 0, z: 0 }, cfg); j.noChao = true;
+    assert.equal(causa === 'queda' ? matarJogador(j, causa) : (causa === 'criatura' ? ferirJogador(j) : ferirJogador(j, causa) || matarJogador(j, causa)), true);
+    const fases = [];
+    for (let t = 0; t < 8 && j.morrendo; t += dt) { const f = faseMorte(j.morrendo).fase; if (fases.at(-1) !== f) fases.push(f); passoJogador(j, {}, dt, mundo); }
+    cenas[causa] = fases.join('>');
+    assert.equal(j.causaMorte, causa); assert.equal(j.mortesPorCausa[causa], 1); assert.equal(j.morrendo, null);
+  }
+  assert.deepEqual(cenas, { afogar: 'queda>anjo>subida', superficie: 'queda>anjo>subida', criatura: 'generico>subida', explosao: 'lancado>subida', queda: 'subida' });
+  const j = criarJogador({ x: 0, y: 0, z: 0 }, cfg); j.aku = 1;
+  assert.equal(ferirJogador(j, 'explosao'), false); assert.ok(!j.morrendo);   // Aku Aku absorve
 });
 
 caso('colisao em grade: chao de triangulos, degrau e parede vertical', () => {

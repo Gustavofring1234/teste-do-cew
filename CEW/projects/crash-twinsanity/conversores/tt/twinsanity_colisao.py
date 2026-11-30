@@ -21,6 +21,7 @@ Tipos de superficie: Startup/Default.rm2, camada 7 subsecao 5, 28 itens de 114 b
   contato e registrado (respingo) e o corpo passa. Logo `solido_jogador` = flags & 0x40. Sem o bit: 5, 12 (agua, com
   particulas de respingo), 20, 24, 26. O tipo 27 (so o bit 0x40) sao as barreiras invisiveis: paredes verticais sem
   malha desenhada. Sai em superficies.json.
+Superficies que MATAM (Atualizacao 18): bit 9 dos flags + dano 100 no bloco de efeito (+0x40) -> campo "mortal".
 Uso: python twinsanity_colisao.py <pasta_extraida (contem Levels/)> <pasta_saida (web/dados/colisao)>
 """
 
@@ -74,7 +75,14 @@ def superficies(default_rm2: Path) -> list[dict]:
         if len(it) != 114:
             raise ValueError(f"superficie {ident}: {len(it)} bytes (esperado 114)")
         (flags,) = struct.unpack_from("<I", it, 0)
+        # bit 9 = "tem efeito de contato": FUN_00135af8/FUN_00135c58 chamam FUN_00140958(corpo, superficie + 0x40) so quando
+        # (flags >> 9) & 1. O bloco +0x40 (32 B, FUN_0027e5d0) = vec4 + u32 mascara do efeito (disco 98) + u8 dano (disco 102).
+        # Os 5 tipos com bit 9 (3, 4, 5, 23, 26) sao os unicos com dano = 100 (fundo do mar, buracos, perigos de fase).
+        (mascara_efeito,) = struct.unpack_from("<I", it, 98)
+        dano = it[102]
         out.append({"id": ident, "flags": flags, "solido_jogador": bool(flags & 0x40),
+                    "efeito_contato": bool(flags >> 9 & 1), "efeito_mascara": mascara_efeito, "dano": dano,
+                    "mortal": bool(flags >> 9 & 1) and dano >= 100,
                     "u16": list(struct.unpack_from("<11H", it, 4)), "f32": [round(v, 6) for v in struct.unpack_from("<10f", it, 26)]})
     return out
 

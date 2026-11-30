@@ -609,3 +609,34 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   (FUN_0023cc18) ignorados. **Musica de fundo nao ligada**: o vinculo fase -> faixa do MUSIC.MH nao esta nos scripts achados
   (act_AMBIENCE_MANAGER/act_GLOBAL_AMBIENT_SOUND_Beach nao tem DoSound nem slots); precisa decodificar o comando que
   inicia musica (provavelmente nativo, via LevelSelect/AMBIENCE_MANAGER). Os OGGs das faixas ja estao no manifesto.
+
+### Atualizacao 18 — areas que matam (superficies mortais)
+- **Evidencia**: nos flags da tabela de superficies (Default.rm2 7/5, FUN_0027e5d0) o **bit 9** liga o "efeito de contato":
+  FUN_00135af8 e FUN_00135c58 so chamam `FUN_00140958(corpo, superficie + 0x40)` (metodo 0x4c do corpo) quando `(flags >> 9) & 1`.
+  O bloco +0x40 (32 B) = vec4 + u32 (mascara do efeito, disco 98) + u8 (**dano, disco 102**). Os unicos 5 tipos com bit 9 sao
+  os unicos com dano 100: **3, 4, 5, 23, 26** (a agua 12, com respingo, tem bit 2 de mascara e dano 0). 23 = fundo do mar (55 mil
+  triangulos, todas as fases com mar), 3 = caldeiras/nucleo, 4 e 5 = abismos/gelo/caverna, 26 = so l05roids.
+  `superficies.json` ganhou `efeito_contato`, `efeito_mascara`, `dano`, `mortal` (twinsanity_colisao.py).
+- **Nao lido**: o que o metodo 0x4c do Crash faz com o dano (assumido: 100 = morte, sem Aku Aku) e o que cada bit da mascara significa
+  (3: 0x00800008, 4: 0x400, 5: 0x04000000, 23: 0x02008000, 26: 0x80). Tipos 5 e 26 sao passaveis (o Crash cai) e 3, 4, 23 solidos.
+- **Jogo**: triangulos mortais em 2 grades (23 = 'afogar', demais = 'superficie'); `mundo.perigo(x,y,z)` -> causa; pes a <= 0,35 m
+  da superficie (ou ate 0,6 m abaixo) = morte. `?perigo=0` desliga. `__CEW_ESTADO.colisao_fonte.mortais/triangulos_mortais`,
+  `__CEW_TESTE.pontoMortal(tipo)`/`perigo`.
+
+### Atualizacao 19 — cenas de morte por causa
+- Scripts do Crash com morte: so **COM_CRASH_FALLING_DEATH** (id 21: sem animacao nem timer) e **COM_CRASH_DEFAULT_DEATH** (id 4895)
+  + sub-script COM_GENERIC_CHARACTER_DEFAULT_DEATH (id 25). Nao ha script/objeto/string ANGEL, ghost, halo, cinzas ou bolhas no jogo
+  (grep nos .rm2/.sm2/Default): o "anjo" e o proprio Crash na anim 1206 (slot 83). DEFAULT_DEATH tem 4 ramos escolhidos por bits do
+  estado do personagem (obj+0x84 -> +0x30; condicoes 593/594/596/610/611/625/626/638 decodificadas em 0x12cxxx-0x12dxxx):
+  | ramo | conteudo | causa assumida (PROVISORIO) |
+  |---|---|---|
+  | estados 2->3->6->7->8->10 | anim 653/654 (slots 81/82), timers 0,5 + 2,82 + 1,2 s, movimento tipo 42 (floats -20 e 40), cmd 517 | afogar/superficie (com a 1206 do estado 16) |
+  | estado 1 (sub-script 25) | anims por bits: cond 611 (bit 1) slot 5, 625 (bit 25) slot 4, 638 (bits 3|22) slot 3, senao anim 14 (1,28 s) | criatura |
+  | estado 16 (cond 626 = bit 2) | anim 1206 (3 s) + mensagem | anjo |
+  | estado 11 (cond 610 = bit 7) | cria objetos (cmd 8/1/94), slots 6/7/3 sem anim | nao reproduzido (eletricidade/queimar?) |
+  O que seta cada bit nao foi lido; eletricidade, queimar e afogar com bolhas nao tem script proprio achado.
+- Nucleo (`jogador.js`): `matarJogador(j, causa)`; `ferirJogador(j, causa='criatura')`; cena por causa (`MORTE`/`CENA_DA_CAUSA`):
+  queda (FALLING_DEATH, 0,8 s) / afogar+superficie = anjo (queda 654 0,5 s -> anjo 1206 2,82 s -> sobe 1,2 s) / criatura = generico
+  (anim 14, 1,28 s + 0,5 s) / explosao (TNT/nitro) = lancado (anim 654 + arremesso) + 1,2 s. Sem controle durante a cena; depois
+  volta ao checkpoint; cada morte custa 1 vida. Halo sintetico no anjo (PROVISORIO); sobe 2 m/s e some.
+- Testes: nucleo 18/18; `tests/morte.spec.js` 3 aprovados (fundo do mar = afogar com anjo 1206, criatura = anim 14, explosao = 654).
