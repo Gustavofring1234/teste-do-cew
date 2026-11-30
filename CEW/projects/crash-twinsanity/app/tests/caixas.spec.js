@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { observar, abrir, esperarEstado } from './cew_helpers.js';
+import { observar, abrir, esperarEstado, semCaixaEmCima } from './cew_helpers.js';
 
 // Caixas pelas regras dos scripts do original (src/nucleo/caixas.js): pular em cima da basica quica (cmd 523, 2,5 m) e
 // quebra dando 1..5 frutas (cmd 512); o giro quebra outra basica; nitro explode ao encostar.
@@ -8,7 +8,8 @@ test('caixas: pular em cima quica e quebra, giro quebra, nitro explode', async (
   const obs = observar(page);
   await abrir(page, '/jogo.html');
   const caixas = await page.evaluate(() => window.__CEW_TESTE.caixas());
-  const basicas = caixas.map((c, i) => ({ ...c, i })).filter((c) => c.tipo === 'basica');
+  const livre = semCaixaEmCima(caixas);
+  const basicas = caixas.map((c, i) => ({ ...c, i, livre: livre(c) })).filter((c) => c.tipo === 'basica' && c.livre);
   expect(basicas.length).toBeGreaterThan(1);
 
   // cai em cima da 1a basica
@@ -21,16 +22,17 @@ test('caixas: pular em cima quica e quebra, giro quebra, nitro explode', async (
   // gira encostado na 2a basica (mais longe da 1a)
   const b = basicas.find((c) => Math.hypot(c.x - a.x, c.z - a.z) > 4) || basicas[1];
   await page.locator('canvas').first().click({ position: { x: 5, y: 5 } });
-  // ao lado da caixa (o lado sem parede: a colisao em cilindro empurra o Crash para fora das paredes)
-  for (const [ox, oz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) {
+  // ao lado da caixa (o lado sem parede: a colisao em cilindro empurra o Crash para fora das paredes e da caixa solida) e gira;
+  // repete (um toque so gira uma vez e com quadros lentos pode cair antes de o Crash assentar)
+  const lados = [[0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]];
+  for (let k = 0; k < 24 && !(await page.evaluate((i) => window.__CEW_TESTE.caixas()[i].quebrada, b.i)); k++) {
+    const [ox, oz] = lados[k % 4];
     await page.evaluate(({ c, ox, oz }) => window.__CEW_TESTE.posicionar(c.x + ox, c.y + 0.05, c.z + oz), { c: b, ox, oz });
+    await page.waitForTimeout(350);
+    await page.keyboard.press('KeyX');
     await page.waitForTimeout(400);
-    const j = (await page.evaluate(() => window.__CEW_ESTADO.jogador));
-    if (Math.hypot(j.x - b.x, j.z - b.z) < 1.0) break;
   }
-  await page.keyboard.down('KeyX');   // segurado: com quadros lentos um toque curto cai entre dois quadros
-  await page.waitForFunction((k) => window.__CEW_TESTE.caixas()[k].quebrada, b.i, { timeout: 20_000 });
-  await page.keyboard.up('KeyX');
+  expect(await page.evaluate((i) => window.__CEW_TESTE.caixas()[i].quebrada, b.i)).toBe(true);
 
   // nitro (se houver no pedaco): encostar explode
   const n = caixas.findIndex((c) => c.tipo === 'nitro');

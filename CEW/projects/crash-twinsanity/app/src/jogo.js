@@ -8,7 +8,7 @@ import { CORES } from './cena.js';
 import { criarInterface } from './interface.js';
 import { criarLacoFixo } from './nucleo/laco.js';
 import { criarJogador, passoJogador, resumoJogador, ferirJogador, quicarJogador, faseMorte } from './nucleo/jogador.js';
-import { passoCaixas, tipoDaCaixa, TIPOS_CAIXA, GRAVIDADE_QUIQUE } from './nucleo/caixas.js';
+import { passoCaixas, tipoDaCaixa, TIPOS_CAIXA, GRAVIDADE_QUIQUE, mundoComCaixas } from './nucleo/caixas.js';
 import { criarMaquina, passoMaquina, movimentoAtivo, scriptFolha, caminhoDe, tocarSlot } from './nucleo/maquina.js';
 import { particulasDoScript, emitir, passoParticulas, corDe, indiceDoComando } from './nucleo/particulas.js';
 import { indexarSons, escolherSons, volumePorDistancia } from './nucleo/sons.js';
@@ -38,24 +38,44 @@ const MATERIAIS = new Map();
 // com as luzes da fase (ambiente + direcionais) e o GS modulava a textura com a cor resultante (0x80 = 1,0; ate ~2,0).
 // Aqui: luz = ambiente + soma(cor * max(0, n . L)), x255/128, multiplicando a textura - tudo em espaco gama, como o GS.
 // So em malhas sem esqueleto (cenario e objetos rigidos); personagens seguem com a cor do proprio vertice.
+const N_PONT = 8;
 const LUZ = { uAmb: { value: new THREE.Vector3(1, 1, 1) }, uDirCor: { value: [new THREE.Vector3(), new THREE.Vector3()] },
-  uDirVec: { value: [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 1, 0)] }, uFator: { value: 255 / 128 } };
-function ligarLuz(m) {
+  uDirVec: { value: [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 1, 0)] }, uFator: { value: 255 / 128 },
+  // luzes pontuais do .sm2 (posicao no mundo, cor, raio): queda linear ate o raio (PROVISORIO: formula do VU nao lida)
+  uPontPos: { value: Array.from({ length: N_PONT }, () => new THREE.Vector3()) },
+  uPontCor: { value: Array.from({ length: N_PONT }, () => new THREE.Vector3()) },
+  uPontRaio: { value: new Array(N_PONT).fill(1) }, uPontN: { value: 0 } };
+// skin = personagem: usa a normal ja deformada pelo esqueleto (objectNormal, so existe com USE_SKINNING)
+function ligarLuz(m, skin = false) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, LUZ);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uAmb; uniform vec3 uDirCor[2]; uniform vec3 uDirVec[2]; uniform float uFator; varying vec3 vLuzPs2;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec3 nW = normalize(mat3(modelMatrix) * normal);
+      .replace('#include <common>', `#include <common>
+uniform vec3 uAmb; uniform vec3 uDirCor[2]; uniform vec3 uDirVec[2]; uniform float uFator; varying vec3 vLuzPs2;
+uniform vec3 uPontPos[${N_PONT}]; uniform vec3 uPontCor[${N_PONT}]; uniform float uPontRaio[${N_PONT}]; uniform int uPontN;`)
+      .replace('#include <fog_vertex>', `#include <fog_vertex>
+        #ifdef USE_SKINNING
+          vec3 nObj = objectNormal;
+        #else
+          vec3 nObj = normal;
+        #endif
+        vec3 nW = normalize(mat3(modelMatrix) * nObj);
+        vec3 pW = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vLuzPs2 = uAmb;
         for (int i = 0; i < 2; i++) vLuzPs2 += uDirCor[i] * max(dot(nW, normalize(uDirVec[i])), 0.0);
+        for (int i = 0; i < ${N_PONT}; i++) {
+          if (i >= uPontN) break;
+          vec3 L = uPontPos[i] - pW; float d = length(L);
+          vLuzPs2 += uPontCor[i] * max(0.0, 1.0 - d / uPontRaio[i]) * max(dot(nW, L / max(d, 1e-3)), 0.0);
+        }
         vLuzPs2 *= uFator;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vLuzPs2;')
       .replace('#include <color_fragment>', '#include <color_fragment>\n\tdiffuseColor.rgb *= vLuzPs2;');
   };
-  m.customProgramCacheKey = () => 'luzps2';
+  m.customProgramCacheKey = () => (skin ? 'luzps2skin' : 'luzps2');
 }
+const LUZ_PERSONAGEM = new URLSearchParams(typeof location !== 'undefined' ? location.search : '').get('luz_personagem') !== '0';
 const LIMIAR = { 5: (r) => Math.max(0, r / 128 - 1 / 256), 6: (r) => r / 128 };   // GEQUAL, GREATER
 export const resumoMateriais = { aplicados: 0, aditivos: 0, transparentes: 0, recortados: 0, sem_dados: 0, rolando: 0, tingidos: 0 };
 // rolagem de UV (vetor 2 do material = (0, 0, u, v) por segundo): uma copia da textura por material, deslocada a cada quadro
@@ -75,6 +95,9 @@ function semLuz(raiz) {
     m.name = velho.name;
     if (m.map) { m.map.colorSpace = THREE.NoColorSpace; m.map.needsUpdate = true; }   // GS: contas em gama, sem sRGB<->linear
     if (!o.isSkinnedMesh && o.geometry.attributes.normal && raiz.userData.luz !== false) { ligarLuz(m); resumoMateriais.iluminados = (resumoMateriais.iluminados || 0) + 1; }
+    // personagens (skins): mesma luz da fase por vertice com a normal deformada (o VU do PS2 iluminava as skins com as luzes
+    // do cenario; sem cor de vertice propria) - PROVISORIO: ganho e luzes por personagem nao lidos
+    else if (o.isSkinnedMesh && o.geometry.attributes.normal && LUZ_PERSONAGEM) { ligarLuz(m, true); resumoMateriais.personagens_iluminados = (resumoMateriais.personagens_iluminados || 0) + 1; }
     if (ps2) {
       resumoMateriais.aplicados++;
       const corte = ps2.teste_alfa && LIMIAR[ps2.metodo_teste_alfa] ? Math.min(1, LIMIAR[ps2.metodo_teste_alfa](ps2.ref_alfa)) : 0;
@@ -158,6 +181,16 @@ async function iniciar() {
     if (amb) LUZ.uAmb.value.set(...amb.cor);
     dadosCenario.luzes.direcional.slice(0, 2).forEach((d, i) => { LUZ.uDirCor.value[i].set(...d.cor); LUZ.uDirVec.value[i].set(...d.direcao); });
   }
+  // luzes pontuais de cada pedaco (no espaco do pedaco -> mundo pela matriz da montagem); ate N_PONT (huba 4, hubb 2, docent 5...)
+  const pontuais = [];
+  await Promise.all(pecas.map(async (p) => {
+    const d = await json(`./dados/cenario/${p.chunk.split('\\').pop()}.json`).catch(() => null);
+    const M = new THREE.Matrix4().fromArray(p.matriz);
+    for (const l of d?.luzes?.pontual || []) pontuais.push({ pos: new THREE.Vector3(...l.posicao).applyMatrix4(M), cor: l.cor, raio: l.raio, pedaco: p.chunk.split('\\').pop() });
+  }));
+  pontuais.slice(0, N_PONT).forEach((l, i) => { LUZ.uPontPos.value[i].copy(l.pos); LUZ.uPontCor.value[i].set(...l.cor); LUZ.uPontRaio.value[i] = l.raio; });
+  LUZ.uPontN.value = Math.min(N_PONT, pontuais.length);
+  estado({ luzes: { pontuais: pontuais.length, usadas: LUZ.uPontN.value, pedacos: [...new Set(pontuais.map((l) => l.pedaco))] } });
   // tabela de materiais: global (Default.rm2) + cada pedaco (.sm2 + .rm2)
   for (const nome of ['default', ...pecas.map((p) => p.chunk.split('\\').pop())]) {
     const d = await json(`./dados/materiais/${nome}.json`).catch(() => null);
@@ -456,6 +489,7 @@ async function iniciar() {
       destruir: () => { cr.morta = true; mortesCriaturas++; },
     };
     cr.animacoes = 0; cr.historico = []; cr.distAlvo = 0; cr.waypoint = null; cr.toque = null; cr.morta = false;
+    if (scriptsObj?.sombra) criarSombra(m, scriptsObj.sombra);
     cr.mq = criarMaquina(scriptsObj, ctx);
     cr.ctx = ctx;
     criaturasAnimadas++;
@@ -492,6 +526,68 @@ async function iniciar() {
     return { p: proximoPonto(c, voa), crash: false };
   };
   let mortesCriaturas = 0;
+  // --- sombras pelos comandos de criacao do objeto (dados/scripts: objetos[].sombra; conversores/tt/twinsanity_scripts.py):
+  // 187 SetShadow [alcance, intensidade, ?] (Crash 30/20/20, caixas 30/10/10, nitro 30/2/2), 188 SetShadowCircle (junta +
+  // raios), 189 SetShadowMesh (segmento entre 2 juntas + raio). Projecao vertical no chao da colisao; formas solidas unidas
+  // pelo stencil (cada pixel escurece uma vez). Objeto so com SetShadow = 1 disco do tamanho da caixa do modelo (PROVISORIO);
+  // opacidade = intensidade / 32 x (1 - altura / alcance) (PROVISORIO: codigo nativo da sombra nao lido).
+  const texForma = (w, h) => {
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; const r = w / 2;
+    g.beginPath(); g.arc(r, r, r - 1, Math.PI, 0); g.lineTo(w - 1, h - r); g.arc(r, h - r, r - 1, 0, Math.PI); g.closePath(); g.fill();
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.NoColorSpace; return t;
+  };
+  const TEX_DISCO = texForma(64, 64), TEX_CAPSULA = texForma(64, 192);
+  const geoSombra = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const matSombra = (tex, op) => new THREE.MeshBasicMaterial({ color: 0x000000, map: tex, alphaTest: 0.5, transparent: true, opacity: op,
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+    stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+  const sombras = [];
+  const SOMBRAS_LIGADAS = new URLSearchParams(location.search).get('sombra') !== '0';
+  const ossoDe = (raiz, k) => { let b = null; raiz.traverse((o) => { if (!b && o.isBone && new RegExp(`_j${k}$`).test(o.name)) b = o; }); return b; };
+  const criarSombra = (raiz, dados) => {
+    if (!dados || !SOMBRAS_LIGADAS) return null;
+    const [alcance = 30, intensidade = 10] = dados.parametros || [];
+    const op = Math.max(0.05, Math.min(0.75, intensidade / 32));
+    const partes = [];
+    for (const c of dados.circulos || []) { const osso = ossoDe(raiz, c.junta); if (osso) partes.push({ osso, raio: c.raio, mesh: new THREE.Mesh(geoSombra, matSombra(TEX_DISCO, op)) }); }
+    for (const sg of dados.segmentos || []) {
+      const a = ossoDe(raiz, sg.juntas[0]), b = ossoDe(raiz, sg.juntas[1]);
+      if (a && b) partes.push({ osso: a, osso2: b, raio: [sg.raio, sg.raio], mesh: new THREE.Mesh(geoSombra, matSombra(TEX_CAPSULA, op)) });
+    }
+    if (!partes.length) {   // so SetShadow: disco pelo tamanho do modelo
+      const bx = new THREE.Box3().setFromObject(raiz), r = Math.max(0.2, Math.min(1.2, Math.max(bx.max.x - bx.min.x, bx.max.z - bx.min.z) * 0.45));
+      partes.push({ osso: null, raio: [r, r], mesh: new THREE.Mesh(geoSombra, matSombra(TEX_DISCO, op)) });
+    }
+    for (const q of partes) { q.mesh.renderOrder = 5; q.mesh.frustumCulled = false; cena.add(q.mesh); }
+    const s = { raiz, partes, alcance, op };
+    sombras.push(s);
+    return s;
+  };
+  const vA = new THREE.Vector3(), vB = new THREE.Vector3();
+  const atualizarSombras = () => {
+    for (const s of sombras) {
+      let visivel = s.raiz.visible;
+      for (let o = s.raiz.parent; o && visivel; o = o.parent) if (!o.visible) visivel = false;
+      for (const q of s.partes) {
+        if (!visivel) { q.mesh.visible = false; continue; }
+        (q.osso || s.raiz).getWorldPosition(vA);
+        if (q.osso2) q.osso2.getWorldPosition(vB); else vB.copy(vA);
+        const cx = (vA.x + vB.x) / 2, cz = (vA.z + vB.z) / 2, cy = Math.max(vA.y, vB.y);
+        const h = mundo.chao(cx, cy + 0.3, cz);
+        const alt = h === null ? Infinity : cy - h;
+        if (alt > s.alcance) { q.mesh.visible = false; continue; }
+        q.mesh.visible = true;
+        q.mesh.position.set(cx, h + 0.03, cz);
+        q.mesh.material.opacity = s.op * Math.max(0.15, 1 - alt / s.alcance);
+        if (q.osso2) {
+          const dx = vB.x - vA.x, dz = vB.z - vA.z, d = Math.hypot(dx, dz);
+          q.mesh.rotation.y = Math.atan2(dx, dz);
+          q.mesh.scale.set(q.raio[0] * 2, 1, d + q.raio[0] * 2);
+        } else { q.mesh.rotation.y = 0; q.mesh.scale.set(q.raio[0] * 2, 1, q.raio[1] * 2); }
+      }
+    }
+  };
   // --- particulas dos scripts (DoParticle, cmd 10): sistemas de dados/particulas.json (secao 8 do Default.rm2), um unico
   // THREE.Points com cor por vertice e mistura aditiva. Forma/textura/tamanho do original nao decodificados (PROVISORIO).
   const SISTEMAS = (await json('./dados/particulas.json').catch(() => ({ global: [] }))).global || [];
@@ -692,7 +788,8 @@ async function iniciar() {
       if (tipoCx) {
         m.updateMatrixWorld(true);
         const bx = new THREE.Box3().setFromObject(m);
-        caixas.push({ tipo: tipoCx, m, x: m.position.x, y: bx.min.y, z: m.position.z, altura: Math.max(0.3, Math.min(2, bx.max.y - bx.min.y)), quebrada: false, contagem: null,
+        criarSombra(m, scriptsPeca[String(e.propriedades?.objeto_id)]?.sombra);
+        caixas.push({ tipo: tipoCx, m, x: m.position.x, y: bx.min.y, z: m.position.z, altura: Math.max(0.3, Math.min(2, bx.max.y - bx.min.y)), largura: Math.max(bx.max.x - bx.min.x, bx.max.z - bx.min.z), quebrada: false, contagem: null,
           sons: indexarSons(scriptsPeca[String(e.propriedades?.objeto_id)]), tabelaSons: sonsPeca, scripts: scriptsPeca[String(e.propriedades?.objeto_id)] });
       } else if (ehItem && !/CHECKPOINT|LEVELCRATE/i.test(e.tipo_original || '')) {
         itens.push({ e, m, pego: false, gira: /WUMPA/i.test(e.tipo_original || ''), tipo: /WUMPA/i.test(e.tipo_original || '') ? 'fruta' : 'outro' });
@@ -739,6 +836,7 @@ async function iniciar() {
   const vistos = { pulos: j.pulos, giros: j.giros, noChao: true };   // o nascimento nao conta como aterrissagem
   const historico = [];   // scripts tocados, em ordem (os testes conferem sem depender da taxa de quadros)
   const objetoCrash = scriptsFase[String(spawnCrash.propriedades?.objeto_id ?? 0)];
+  const sombraCrash = modeloCrash ? criarSombra(modeloCrash, objetoCrash?.sombra) : null;   // 5 circulos + 12 segmentos nas juntas
   const scriptsCrash = modeloCrash ? objetoCrash?.scripts || [] : [];
   const sonsCrash = indexarSons(objetoCrash);
   const somCrash = (nome) => tocarScript(sonsCrash, sonsFase, nome);
@@ -947,6 +1045,7 @@ async function iniciar() {
   if (params.has('direto')) ui.cartao(); else { pausado = true; ui.abrir('telaTitulo', opcao); }
 
   let entradaTeste = null;
+  const mundoJogador = new URLSearchParams(location.search).get('caixas_solidas') === '0' ? mundo : mundoComCaixas(mundo, caixas);
   const laco = criarLacoFixo(cfg.laco_hz, (dt) => {
     const a = entrada.atualizar();
     if (ui.tela) return;   // titulo/pausa/controles: o menu tem o teclado
@@ -956,38 +1055,11 @@ async function iniciar() {
     const iz = (a.cima ? 1 : 0) - (a.baixo ? 1 : 0);
     const mx = dir.x * ix + fwd.x * iz, mz = dir.z * ix + fwd.z * iz;
     const n = Math.hypot(mx, mz) || 1;
-    const mov = entradaTeste || { x: mx / n * Math.min(1, Math.hypot(ix, iz)), z: mz / n * Math.min(1, Math.hypot(ix, iz)) };   // entradaTeste: gancho de teste (direcao no mundo)
-    passoJogador(j, { x: mov.x, z: mov.z, pular: entrada.apertou('pular'), girar: entrada.apertou('acao') }, dt, mundo);
-    // sons do Crash (DoSound dos scripts COM_GENERIC_CHARACTER_*_JUMP, DOUBLE_JUMP, COM_CRASH_SPIN): um por evento do nucleo
-    if (j.pulos > svCrash.pulos) {
-      somCrash(j.tipoPulo === 'duplo' ? 'COM_GENERIC_CHARACTER_DOUBLE_JUMP'
-        : Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP');
-    }
-    // morte do Crash: criatura -> DEATH_POOF (DoParticle de COM_GENERIC_CHARACTER_DEFAULT_DEATH); explosao -> EXPLODE_1A (PROVISORIO)
-    if ((j.mortes || 0) > (svCrash.mortes || 0)) {
-      if (j.causaMorte === 'criatura') particulasScript(objetoCrash, 'COM_GENERIC_CHARACTER_DEFAULT_DEATH', j);
-      else if (j.causaMorte === 'explosao') soltarParticulas(13, j);
-    }
-    svCrash.mortes = j.mortes || 0;
-    if (j.giros > svCrash.giros) { somCrash('COM_CRASH_SPIN'); particulasScript(objetoCrash, 'COM_CRASH_SPIN', j, [3]); }
-    svCrash.pulos = j.pulos; svCrash.giros = j.giros;
-    for (const c of checkpoints) {
-      const { x: cx, y: cy, z: cz } = c;
-      if (Math.hypot(j.x - cx, j.z - cz) < 1.2 && Math.abs(j.y - cy) < 2) j.checkpoint = { x: cx, y: cy + 0.5, z: cz, guinada: j.guinada };
-    }
     const somarFrutas = (n) => {
       if (n > 0) tocarScript(sonsFruta, sonsFase, 'COM_MOBILEWUMPA_PICKUP');   // PROVISORIO: a fruta da fase usa o som do pickup da fruta movel
       for (let k = 0; k < n; k++) { placar.frutas++; if (placar.frutas % (cfg.frutas_por_vida ?? 100) === 0) placar.vidas++; }
     };
-    for (const it of itens) {
-      if (it.pego) continue;
-      const p = it.m.position;
-      if (Math.hypot(j.x - p.x, j.z - p.z) < 0.8 && Math.abs(j.y + 0.5 - p.y) < 1.2) {
-        it.pego = true; it.m.visible = false; pontos++;
-        if (it.tipo === 'fruta') { somarFrutas(1); soltarParticulas(5, { x: p.x, y: p.y - 0.5, z: p.z }); }   // WUMPA_PICKUP (a fruta da fase nao tem script: PROVISORIO)
-      }
-    }
-    // caixas (nucleo/caixas.js): giro/pulo em cima/toque pelas regras dos scripts; quique (cmd 523), frutas (cmd 512),
+    // caixas (nucleo/caixas.js; ANTES do passo do jogador: o pulo em cima e visto antes de ele pousar no topo solido): giro/pulo em cima/toque pelas regras dos scripts; quique (cmd 523), frutas (cmd 512),
     // vida/Aku Aku (cmd 8), contagem do TNT e explosoes (ferem o Crash e quebram vizinhas)
     const ev = passoCaixas(caixas, j, dt);
     for (const c of ev.pisou) tocarScript(c.sons, c.tabelaSons, /_LANDED_ON$/);
@@ -1010,12 +1082,43 @@ async function iniciar() {
     // TNT em contagem pisca (3, 2, 1)
     for (const c of caixas) if (c.contagem != null && !c.quebrada) c.m.visible = Math.floor(c.contagem * (c.contagem < 1 ? 8 : 4)) % 2 === 0;
     explosoesTotal += ev.explosoes.length;
+    const mov = entradaTeste || { x: mx / n * Math.min(1, Math.hypot(ix, iz)), z: mz / n * Math.min(1, Math.hypot(ix, iz)) };   // entradaTeste: gancho de teste (direcao no mundo)
+    passoJogador(j, { x: mov.x, z: mov.z, pular: entrada.apertou('pular'), girar: entrada.apertou('acao') }, dt, mundoJogador);
+    // sons do Crash (DoSound dos scripts COM_GENERIC_CHARACTER_*_JUMP, DOUBLE_JUMP, COM_CRASH_SPIN): um por evento do nucleo
+    if (j.pulos > svCrash.pulos) {
+      somCrash(j.tipoPulo === 'duplo' ? 'COM_GENERIC_CHARACTER_DOUBLE_JUMP'
+        : Math.hypot(j.vx || 0, j.vz || 0) > 1 ? 'COM_GENERIC_CHARACTER_RUNNING_JUMP' : 'COM_GENERIC_CHARACTER_STANDING_JUMP');
+    }
+    // morte do Crash: criatura -> DEATH_POOF (DoParticle de COM_GENERIC_CHARACTER_DEFAULT_DEATH); explosao -> EXPLODE_1A (PROVISORIO)
+    if ((j.mortes || 0) > (svCrash.mortes || 0)) {
+      if (j.causaMorte === 'criatura') particulasScript(objetoCrash, 'COM_GENERIC_CHARACTER_DEFAULT_DEATH', j);
+      else if (j.causaMorte === 'explosao') soltarParticulas(13, j);
+    }
+    svCrash.mortes = j.mortes || 0;
+    if (j.giros > svCrash.giros) { somCrash('COM_CRASH_SPIN'); particulasScript(objetoCrash, 'COM_CRASH_SPIN', j, [3]); }
+    svCrash.pulos = j.pulos; svCrash.giros = j.giros;
+    for (const c of checkpoints) {
+      const { x: cx, y: cy, z: cz } = c;
+      if (Math.hypot(j.x - cx, j.z - cz) < 1.2 && Math.abs(j.y - cy) < 2) j.checkpoint = { x: cx, y: cy + 0.5, z: cz, guinada: j.guinada };
+    }
+    for (const it of itens) {
+      if (it.pego) continue;
+      const p = it.m.position;
+      if (Math.hypot(j.x - p.x, j.z - p.z) < 0.8 && Math.abs(j.y + 0.5 - p.y) < 1.2) {
+        it.pego = true; it.m.visible = false; pontos++;
+        if (it.tipo === 'fruta') { somarFrutas(1); soltarParticulas(5, { x: p.x, y: p.y - 0.5, z: p.z }); }   // WUMPA_PICKUP (a fruta da fase nao tem script: PROVISORIO)
+      }
+    }
   });
 
   window.__CEW_TESTE = {
     // gancho de teste: so para posicionar sem depender de tempo (skill 10, passo 5)
     posicionar(x, y, z) { Object.assign(j, { x, y, z, vx: 0, vy: 0, vz: 0, noChao: false }); },
     entrada(d) { entradaTeste = d ? { x: d.x, z: d.z } : null; },
+    sombras: () => ({ total: sombras.length, crash: sombraCrash ? { partes: sombraCrash.partes.length, visiveis: sombraCrash.partes.filter((q) => q.mesh.visible).length,
+      y: sombraCrash.partes[0]?.mesh.position.y ?? null, opacidade: sombraCrash.partes[0]?.mesh.material.opacity ?? null } : null,
+      visiveis: sombras.reduce((n, s) => n + s.partes.filter((q) => q.mesh.visible).length, 0) }),
+    luzes: () => ({ pontuais: LUZ.uPontN.value, personagens: resumoMateriais.personagens_iluminados || 0, ambiente: LUZ.uAmb.value.toArray() }),
     // parede (cilindro) mais perto do Crash com chao continuo ate ela: { x, y, z (partida a 3 m), dx, dz, dist }
     acharParede() {
       const y = j.y, meio = y + cfg.altura_jogador_m * 0.5;
@@ -1081,6 +1184,7 @@ async function iniciar() {
       rolarTexturas(dtQuadro);
       atualizarCriaturas(dtQuadro);
       atualizarParticulas(dtQuadro);
+      atualizarSombras();
     }
     ultimo = agora;
     corpo.position.set(j.x, j.y + subidaY, j.z);

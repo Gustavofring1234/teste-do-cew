@@ -757,3 +757,41 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
   (DEATH_POOF) e por explosao (EXPLODE_1A, PROVISORIO). `__CEW_ESTADO.particulas` = {emissoes, vivas, ultimas}.
 - Testes: nucleo (indices/nomes, DoParticle das caixas e da morte, emissao/vida); Playwright `particulas.spec.js` (giro =
   CRASH_SPIN1, caixa = CRATE_BREAK).
+
+### Atualizacao 26 — sombras e luzes (pedido do usuario)
+- **Comandos de criacao do objeto** (10/0): bloco `[u32 n] + comandos` no FIM do objeto, no formato dos scripts (u32 id |
+  0x1000000 = ha proximo). `twinsanity_scripts.py` `comandos_criacao` acha o bloco (1o deslocamento, byte a byte, cujo
+  encadeamento fecha no fim do objeto - um sufixo tambem fecha, por isso do inicio) e `sombra_do_objeto` exporta
+  `objetos[].sombra` = {parametros, circulos, segmentos} (13 JSON regenerados). Na praia tem sombra: act_CRASH, caixas (16 tipos),
+  caranguejo, galinha, pedra do macaco, castanha de Wumpa.
+  | cmd | args (floats com etiqueta 4) | Crash |
+  |---|---|---|
+  | 187 SetShadow | [?, alcance, intensidade, ?] | 30 / 20 / 20 (caixas 30/10/10, nitro 30/2/2, fruta 30/10/0) |
+  | 188 SetShadowCircle | args[0] >> 16 = junta; raio x, raio z | juntas 0 (0,25), 2 (0,175), 3 (0,15), 4 (0,125), 28 (0,1 x 0,2) |
+  | 189 SetShadowMesh | bytes 2/3 de args[0] = juntas A, B; raio | 12 segmentos dos membros (13-14, 14-15, 15-23, 17-18...; 0,05-0,1) |
+- Jogo: cada circulo/segmento vira uma forma solida (disco / capsula) presa a junta (ossos `*_j<k>` do GLB), projetada na
+  vertical no chao da colisao (+3 cm, polygonOffset); as formas de todas as sombras se unem pelo stencil (cada pixel escurece
+  uma vez, como uma unica sombra). Objeto so com SetShadow = 1 disco do tamanho da caixa do modelo. Opacidade = intensidade/32 x
+  (1 - altura/alcance), minimo 15% (PROVISORIO: o codigo nativo que desenha a sombra nao foi lido; o 1o e o 4o argumento do 187
+  nao foram identificados). `?sombra=0` desliga. `__CEW_TESTE.sombras()`.
+- **Luzes**: pontuais do .sm2 (huba 4, hubb 2, docent 5, totemex 7; praia 0) entram no shader da luz por vertice (ate 8, posicao
+  transformada pela matriz da montagem; queda linear ate o raio x n.L - PROVISORIO). **Personagens** (skins) agora recebem a mesma
+  luz da fase (ambiente + 2 direcionais + pontuais) com a normal deformada pelo esqueleto (objectNormal), x255/128 como o cenario
+  (PROVISORIO: o VU do PS2 iluminava as skins pela luz do cenario, mas ganho/luzes por personagem nao foram lidos). `?luz_personagem=0`
+  desliga. `estado.luzes`, `__CEW_TESTE.luzes()`.
+- Teste `sombra.spec.js`: Crash com 17 partes de sombra no chao sob ele, >20 sombras na fase, opacidade cai no pulo, skins
+  iluminadas.
+
+### Atualizacao 27 — caixas solidas (pendencia da Atualizacao 16)
+- `nucleo/caixas.js` `mundoComCaixas(mundo, caixas)`: as caixas inteiras viram blocos (lado = largura da caixa do modelo, entre
+  0,6 e 1,2 m): o topo e chao (fica de pe na de ferro/mola de ferro/reforcada) e o cilindro do Crash sai dos lados (ponto mais
+  proximo do quadrado). Quebrada = some da colisao. `?caixas_solidas=0` desliga.
+- `jogo.js`: `passoCaixas` roda ANTES de `passoJogador` - o pulo em cima (caindo, pes perto do topo) e visto antes de o Crash
+  pousar no topo solido, entao a basica/TNT/mola quicam e quebram como antes.
+- Testes: nucleo (9 m/s contra a caixa de ferro para a meia-largura + raio; cai e fica de pe em y = 1; na basica quica e quebra
+  antes de pousar); `caixas.spec.js` gira ao lado da caixa testando os 4 lados (paredes e a propria caixa empurram).
+- Testes de caixa (`caixas`, `sons`, `particulas`) escolhem uma basica sem outra empilhada em cima (`semCaixaEmCima` em
+  cew_helpers.js): com caixas solidas, cair "dentro" da de cima empurra o Crash para o lado.
+- Proximas pendencias (nao feitas nesta rodada): musica de fundo (vinculo fase -> faixa: so a string "Crash6\Music" e "%s.mb" no
+  SLUS, sem referencia direta achada), interruptores/detonador, golpe forte (slots 2/7), ordem de avaliacao dos corpos (1o vs
+  ultimo verdadeiro) e o grafo de navegacao das criaturas (alvo 252 sem rota).

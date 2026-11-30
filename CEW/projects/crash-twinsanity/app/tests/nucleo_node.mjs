@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { criarJogador, passoJogador, aplicarZonaMorta, quicarJogador, ferirJogador, faseMorte, duracaoMorte, matarJogador } from '../src/nucleo/jogador.js';
-import { passoCaixas, tipoDaCaixa, GRAVIDADE_QUIQUE } from '../src/nucleo/caixas.js';
+import { passoCaixas, tipoDaCaixa, GRAVIDADE_QUIQUE, mundoComCaixas } from '../src/nucleo/caixas.js';
 import { indexarSons, escolherSons, volumePorDistancia } from '../src/nucleo/sons.js';
 import { BIPES_TNT_S } from '../src/nucleo/caixas.js';
 import { criarColisao } from '../src/adaptadores/colisao.js';
@@ -322,6 +322,28 @@ caso('particulas: DoParticle -> indice do sistema (Default.rm2 secao 8); caixa =
   assert.ok(ps.length > 0 && ps[0].y !== 0.5);
   passoParticulas(ps, 5);
   assert.equal(ps.length, 0); assert.ok(c0[3] > 0);
+});
+
+caso('caixas solidas: correr contra a caixa de ferro para nela; cai em cima e fica de pe; na basica quica e quebra antes de pousar', () => {
+  const base = mundoCilindro([]);
+  const ferro = { tipo: 'ferro', x: 3, y: 0, z: 0, altura: 1, largura: 1, quebrada: false, contagem: null };
+  const mc = mundoComCaixas(base, [ferro]);
+  const a = criarJogador({ x: 0, y: 0, z: 0 }, cfg);
+  for (let t = 0; t < 2; t += dt) passoJogador(a, { x: 1, z: 0 }, dt, mc);
+  assert.ok(a.x < 3 - 0.5 - cfg.raio_jogador_m + 0.01 && a.x > 2, `x=${a.x}`);
+  const b = criarJogador({ x: 3, y: 2, z: 0 }, cfg);
+  for (let t = 0; t < 1.5; t += dt) passoJogador(b, {}, dt, mc);
+  assert.equal(b.y, 1); assert.equal(b.noChao, true);
+  const basica = { tipo: 'basica', x: 0, y: 0, z: 5, altura: 1, largura: 1, quebrada: false, contagem: null };
+  const mb = mundoComCaixas(base, [basica]);
+  const c = criarJogador({ x: 0, y: 2.5, z: 5 }, cfg);
+  let quicou = false;
+  for (let t = 0; t < 1.5 && !quicou; t += dt) {
+    const ev = passoCaixas([basica], c, dt, () => 0);
+    if (ev.quique) { quicarJogador(c, ev.quique, GRAVIDADE_QUIQUE); quicou = true; }
+    passoJogador(c, {}, dt, mb);
+  }
+  assert.equal(quicou, true); assert.equal(basica.quebrada, true); assert.ok(c.vy > 0);
 });
 
 console.log(`\n${ok} casos aprovados`);

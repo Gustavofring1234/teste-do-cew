@@ -110,3 +110,45 @@ export function passoCaixas(caixas, j, dt, rnd = Math.random) {
   }
   return ev;
 }
+
+// Caixas solidas (Atualizacao 27): o mundo do nucleo com as caixas inteiras como blocos (lado = largura do modelo, ~1 m).
+// chao: o topo da caixa e chao (de pe na caixa de ferro, na mola...); empurrar: o cilindro do Crash sai dos lados da caixa.
+// O pulo em cima das que quebram/quicam e detectado ANTES do passo do jogador (passoCaixas antes de passoJogador), entao o
+// quique acontece antes de o Crash "pousar" no topo.
+export function mundoComCaixas(mundo, caixas) {
+  const meia = (c) => Math.max(0.3, Math.min(0.6, (c.largura ?? 1) / 2));
+  const perto = (x, z, folga) => caixas.filter((c) => !c.quebrada && Math.abs(x - c.x) < meia(c) + folga && Math.abs(z - c.z) < meia(c) + folga);
+  return {
+    ...mundo,
+    parede: (...a) => mundo.parede(...a),
+    perigo: (x, y, z) => (mundo.perigo ? mundo.perigo(x, y, z) : null),
+    chao(x, yTopo, z) {
+      let h = mundo.chao(x, yTopo, z);
+      for (const c of perto(x, z, 0)) {
+        const topo = c.y + c.altura;
+        if (topo <= yTopo + 1e-4 && (h === null || topo > h)) h = topo;
+      }
+      return h;
+    },
+    empurrar(x, yPes, z, r, altura, degrau) {
+      const e = mundo.empurrar ? mundo.empurrar(x, yPes, z, r, altura, degrau) : { x, z, nx: 0, nz: 0, colidiu: false };
+      let { x: px, z: pz } = e, snx = e.colidiu ? e.nx : 0, snz = e.colidiu ? e.nz : 0, colidiu = e.colidiu;
+      for (const c of perto(px, pz, r)) {
+        const topo = c.y + c.altura;
+        if (yPes >= topo - 0.05 || yPes + altura <= c.y) continue;   // em cima ou por baixo
+        const m = meia(c);
+        const qx = Math.max(c.x - m, Math.min(c.x + m, px)), qz = Math.max(c.z - m, Math.min(c.z + m, pz));
+        let dx = px - qx, dz = pz - qz, d = Math.hypot(dx, dz);
+        if (d >= r) continue;
+        if (d < 1e-6) {   // centro dentro da caixa: sai pelo lado mais proximo
+          const ex = m - Math.abs(px - c.x), ez = m - Math.abs(pz - c.z);
+          if (ex < ez) { dx = Math.sign(px - c.x) || 1; dz = 0; d = -ex; } else { dz = Math.sign(pz - c.z) || 1; dx = 0; d = -ez; }
+        } else { dx /= d; dz /= d; }
+        px += dx * (r - d + 1e-4); pz += dz * (r - d + 1e-4);
+        snx += dx; snz += dz; colidiu = true;
+      }
+      const l = Math.hypot(snx, snz) || 1;
+      return { x: px, z: pz, nx: snx / l, nz: snz / l, colidiu };
+    },
+  };
+}
