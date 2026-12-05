@@ -23,7 +23,7 @@ Estrutura (little-endian), detalhes em especificacoes/tt.twinsanity.rm2.md:
   graficos/4 skins (personagens): u32 n_sub; por sub: u32 id do material, u32 tamanho, u32 n_vertices, dados VIF.
     +3 V4-16 posicao * escala (V2-32 em +2: escala_pos, escala_uv), +4 V4-16 UV * escala_uv,
     +5 V4-32: 3 pesos float com o indice do osso nos bits baixos e u32 (bit 15 = ADC, resto = n pesos),
-    +6 V4-8 RGBA. Exportadas na pose de ligacao (sem esqueleto/animacao por enquanto).
+    +6 V4-8 RGBA. STROW com STMOD 1 somado a posicao. v1.7: esqueleto do OGI (10/3) + clipes (10/2) no GLB.
   .sm2 secao 0 (posicionamento do cenario): grupos com n caixas (min+raio, max), n ids de modelo rigido
     consecutivos e n matrizes 4x4 float (linha a linha, translacao em [12..14], [15] = 1). Saem cena/cena.json
     e cena/cena.glb (um no por instancia, matriz decomposta em TRS com rotacao ortonormalizada).
@@ -36,6 +36,10 @@ Estrutura (little-endian), detalhes em especificacoes/tt.twinsanity.rm2.md:
     para objetos e cenario continuarem alinhados. Rotacao: os 3 angulos viram quaternion na ordem XYZ intrinseca
     (a mesma que o visualizador ja usava) - hipotese, a maioria das instancias tem rotacao zero.
   .sm2 (cenario): mesma arvore com os graficos na secao 6 e os modelos rigidos em graficos/6 (cabecalho 0x104).
+    As instancias da secao 0 tambem apontam para modelos especiais (graficos/7, niveis de detalhe): v1.6 troca o id
+    especial pelo modelo rigido mais detalhado (antes essas instancias se perdiam: a maior parte do cenario).
+  v1.8: a skin de um OGI e lida pelo cabecalho (esqueleto.ids_skin_blend); com modelos rigidos o id fica desalinhado e a
+    varredura alinhada nao achava (Cortex 594/OGI 84, Mecha 626/OGI 465 sem esqueleto nem clipes).
 """
 
 from __future__ import annotations
@@ -57,12 +61,20 @@ from pathlib import Path
 from converters.comum.gltf import ConstrutorGltf
 from converters.comum.imagem import Imagem, png_bytes
 
+try:
+    from . import twinsanity_esqueleto as esq
+except ImportError:  # rodando como script: o modulo irmao esta na mesma pasta
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("twinsanity_esqueleto", str(Path(__file__).with_name("twinsanity_esqueleto.py")))
+    esq = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(esq)
+
 INFO = {
     "arquivo": "projeto:conversores/tt/twinsanity_rm2_to_web.py",
     "descricao": "Extrai texturas (PNG) e modelos rigidos (GLB com texturas embutidas) de um .rm2 do Crash Twinsanity (PS2).",
     "formatos_entrada": ["tt.twinsanity.rm2", "tt.twinsanity.sm2"],
     "destino": "glb",
-    "versao": "1.5",
+    "versao": "1.7",
     "papel": "conversor",
 }
 
@@ -72,6 +84,8 @@ ID_TEXTURAS, ID_MATERIAIS, ID_MODELOS = 0, 1, 2
 IDS_RIGIDOS = (3, 6)  # rm2: 3 (cabecalho 0x101); sm2: 6 (cabecalho 0x104)
 ID_SKINS = 4
 ID_CENARIO_SM2 = 0
+ID_ESPECIAIS_SM2 = 7  # sm2 graficos/7: modelos especiais (niveis de detalhe) -> ids rigidos a partir do byte 25
+OFF_LOD, LOD_VAZIO = 25, 0x61D950C9
 ID_CODIGO_RM2, ID_OBJETOS = 10, 0  # .rm2 secao 10/0: definicoes de objetos (nome em +16, tamanho em +12)
 CAMADAS_INSTANCIAS, ID_INSTANCIAS = range(8), 6  # .rm2 secoes 0..7, subsecao 6: instancias  # .sm2 secao 0: arvore do cenario com instancias (id do modelo rigido + matriz 4x4)
 PSMCT32, PSMT8 = 0x00, 0x13
@@ -204,10 +218,12 @@ ADC = 0x8000
 MAX_VERTICES = 200000
 
 
-def _unpacks_vif(r: LeitorBinario, ini: int, fim: int) -> list[list[tuple[int, int, int, int]]]:
-    """Lotes (ate cada MSCAL) de UNPACKs: (endereco & 0x3ff, formato vn*16+vl, quantidade, offset dos dados)."""
+def _unpacks_vif(r: LeitorBinario, ini: int, fim: int, linhas: dict[int, tuple[int, ...]] | None = None) -> list[list[tuple[int, int, int, int]]]:
+    """Lotes (ate cada MSCAL) de UNPACKs: (endereco & 0x3ff, formato vn*16+vl, quantidade, offset dos dados).
+    Se `linhas` for dado, recebe offset dos dados -> STROW (4 inteiros) dos UNPACKs feitos com STMOD 1 (soma)."""
     lotes: list[list[tuple[int, int, int, int]]] = [[]]
     p = ini
+    stmod, strow = 0, (0, 0, 0, 0)
     while p + 4 <= fim:
         v = r.u32_em(p)
         cmd, num, imm = (v >> 24) & 0x7F, (v >> 16) & 0xFF, v & 0xFFFF
@@ -219,8 +235,15 @@ def _unpacks_vif(r: LeitorBinario, ini: int, fim: int) -> list[list[tuple[int, i
             r.conferir(p, tam, "dados de UNPACK")
             exigir(p + tam <= fim, "UNPACK passa do fim do submodelo")
             lotes[-1].append((imm & 0x3FF, vn * 16 + vl, n, p))
+            if linhas is not None and stmod == 1 and any(strow):
+                linhas[p] = strow
             p += tam
+        elif cmd == 0x05:  # STMOD
+            stmod = imm & 3
         elif cmd in (0x30, 0x31):  # STROW/STCOL
+            if cmd == 0x30:
+                r.conferir(p, 16, "STROW")
+                strow = struct.unpack_from("<4i", r.bytes_em(p, 16))
             p += 16
         elif cmd == 0x20:  # STMASK
             p += 4
@@ -287,9 +310,12 @@ def decodificar_skin_sub(r: LeitorBinario, ini: int, fim: int) -> dict:
     pos: list[tuple[float, float, float]] = []
     uv: list[tuple[float, float]] = []
     cor: list[tuple[float, float, float, float]] = []
+    juntas: list[tuple[int, int, int, int]] = []
+    pesos: list[tuple[float, float, float, float]] = []
     tri: list[int] = []
     esc_pos, esc_uv = 1 / 16384, 1 / 2048
-    for lote in _unpacks_vif(r, ini + 16, fim):
+    linhas: dict[int, tuple[int, ...]] = {}
+    for lote in _unpacks_vif(r, ini + 16, fim, linhas):
         for a, fmt, n, o in lote:
             if a == 2 and fmt == 0x20 and n == 1:  # V2-32: escalas
                 e1, e2 = struct.unpack_from("<2f", r.bytes_em(o, 8))
@@ -301,8 +327,10 @@ def decodificar_skin_sub(r: LeitorBinario, ini: int, fim: int) -> dict:
         n = campos[3][1]
         exigir(len(pos) + n <= MAX_VERTICES, "vertices demais")
         base = len(pos)
+        lx, ly, lz, _lw = linhas.get(campos[3][2], (0, 0, 0, 0))  # STMOD 1: STROW somado ao inteiro (ex.: Crash y + 5275)
         for k in range(n):
             x_, y_, z_, _w = struct.unpack_from("<4h", r.bytes_em(campos[3][2] + 8 * k, 8))
+            x_, y_, z_ = x_ + lx, y_ + ly, z_ + lz
             pos.append((x_ * esc_pos, y_ * esc_pos, z_ * esc_pos))
             if 4 in campos and campos[4][0] == 0x41 and k < campos[4][1]:
                 s_, t_ = struct.unpack_from("<2h", r.bytes_em(campos[4][2] + 8 * k, 4))
@@ -314,12 +342,25 @@ def decodificar_skin_sub(r: LeitorBinario, ini: int, fim: int) -> dict:
             else:
                 cor.append((1.0, 1.0, 1.0, 1.0))
             adc = False
+            ji, pi = [0, 0, 0, 0], [0.0, 0.0, 0.0, 0.0]
             if 5 in campos and campos[5][0] == 0x40 and k < campos[5][1]:
-                adc = bool(r.u32_em(campos[5][2] + 16 * k + 12) & ADC)
+                o5 = campos[5][2] + 16 * k
+                adc = bool(r.u32_em(o5 + 12) & ADC)
+                for c in range(min(3, r.u32_em(o5 + 12) & 0xFF)):
+                    u = r.u32_em(o5 + 4 * c)
+                    ji[c] = (u & 0xFF) >> 2
+                    pi[c] = max(0.0, struct.unpack("<f", struct.pack("<I", u & 0xFFFFFF00))[0])
+            soma = sum(pi)
+            if soma > 0:
+                pi = [w / soma for w in pi]
+            else:
+                ji, pi = [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]
+            juntas.append(tuple(ji))
+            pesos.append(tuple(pi))
             if k >= 2 and not adc:
                 i = base + k
                 tri += [i - 2, i - 1, i] if k % 2 == 0 else [i - 1, i - 2, i]
-    return {"pos": pos, "uv": uv, "nor": _normais_suaves(pos, tri), "cor": cor, "tri": tri}
+    return {"pos": pos, "uv": uv, "nor": _normais_suaves(pos, tri), "cor": cor, "tri": tri, "juntas": juntas, "pesos": pesos}
 
 
 def decodificar_skin(x: bytes) -> tuple[list[dict], list[int]]:
@@ -333,6 +374,42 @@ def decodificar_skin(x: bytes) -> tuple[list[dict], list[int]]:
         mats.append(mat)
         p += 12 + tam
     exigir(abs(p - len(x)) <= 16, "tamanho da skin nao confere")
+    return subs, mats
+
+
+def decodificar_blend_skin(x: bytes) -> tuple[list[dict], list[int]]:
+    """Blend skin (graficos/5: rosto/boca dos personagens): u32 n modelos, u32 n formas; por modelo: u32 n sub, u32 material;
+    por sub: i32 tamanho, u32 n vertices, VIF igual ao da skin (posicao, UV, pesos/juntas, cor), 3 f32 escala das formas;
+    depois n formas x (i32 quadwords, u32 n vertices, blob: n x V4-8 com sinal desde o byte 0 = deslocamento * escala do eixo).
+    Layout do BlendSkin.cs do Twinsanity Editor; conferido no Crash (0xa0bff7c4: 4 modelos, 47 subs, 15 formas, ate o fim)."""
+    r = LeitorBinario(x, "little")
+    nm, nf = r.u32_em(0), r.u32_em(4)
+    contagem_plausivel(nm, 16, len(x), "modelos da blend skin")
+    contagem_plausivel(nf, 8, len(x), "formas da blend skin")
+    p, subs, mats = 8, [], []
+    for _ in range(nm):
+        nsub, mat = r.u32_em(p), r.u32_em(p + 4)
+        contagem_plausivel(nsub, 16, len(x), "subs da blend skin")
+        p += 8
+        for _ in range(nsub):
+            tam, nv = struct.unpack_from("<iI", r.bytes_em(p, 8))
+            r.conferir(p + 8, tam, "sub da blend skin")
+            sub = decodificar_skin_sub(r, p + 8, p + 8 + tam)
+            p += 8 + tam
+            esc = struct.unpack_from("<3f", r.bytes_em(p, 12))
+            p += 12
+            formas = []
+            for _ in range(nf):
+                q, nvf = struct.unpack_from("<iI", r.bytes_em(p, 8))
+                blob = r.bytes_em(p + 8, 16 * q)
+                p += 8 + 16 * q
+                exigir(nvf == len(sub["pos"]) and 4 * nvf <= len(blob), "forma com vertices diferentes da base")
+                # os deslocamentos comecam no byte 0 (com 28 vertices em 7 quadwords nao sobra espaco para cabecalho)
+                formas.append([tuple(struct.unpack_from("<b", blob, 4 * i + c)[0] * esc[c] for c in range(3)) for i in range(nvf)])
+            sub["formas"] = formas
+            subs.append(sub)
+            mats.append(mat)
+    exigir(p == len(x), "tamanho da blend skin nao confere")
     return subs, mats
 
 
@@ -354,13 +431,20 @@ def _normal(v: tuple[float, float, float]) -> tuple[float, float, float]:
     return (v[0] / m, v[1] / m, v[2] / m) if m > 1e-6 else (0.0, 1.0, 0.0)
 
 
-def montar_glb(nome: str, subs: list[dict], mats: list[int], materiais: dict[int, bytes], pngs: dict[int, tuple[bytes, bool]]) -> bytes:
+def montar_glb(nome: str, subs: list[dict], mats: list[int], materiais: dict[int, bytes], pngs: dict[int, tuple[bytes, bool]],
+               esqueleto: list[dict] | None = None, animacoes: list[tuple[str, dict, dict]] | None = None,
+               blend: tuple[list[dict], list[int]] | None = None) -> bytes:
     g = ConstrutorGltf("CEW crash-twinsanity")
     tex_idx: dict[int, int] = {}
-    for k, s in enumerate(subs):
+    skin = nos_juntas = None
+    if esqueleto:
+        skin, nos_juntas = esq.adicionar_esqueleto(g, esqueleto, nome)
+    todos = list(zip(subs, mats + [None] * (len(subs) - len(mats))))
+    if blend:  # rosto (blend skin): mesmas juntas, formas viram morph targets
+        todos += list(zip(*blend))
+    for k, (s, mid) in enumerate(todos):
         if not s["tri"]:
             continue
-        mid = mats[k] if k < len(mats) else None
         mat = None
         if mid is not None and mid in materiais:
             x = materiais[mid]
@@ -380,8 +464,17 @@ def montar_glb(nome: str, subs: list[dict], mats: list[int], materiais: dict[int
             "TEXCOORD_0": g.accessor_float(s["uv"], "VEC2"),
             "COLOR_0": g.accessor_float(s["cor"], "VEC4"),
         }
-        malha = g.malha(f"{nome}_{k}", atrib, g.accessor_indices(s["tri"]), mat)
-        g.no(f"{nome}_{k}", malha)
+        if skin is not None:
+            atrib["JOINTS_0"] = esq.accessor_juntas(g, s["juntas"])
+            atrib["WEIGHTS_0"] = g.accessor_float(s["pesos"], "VEC4")
+        alvos = [{"POSITION": g.accessor_float(f, "VEC3", min_max=True)} for f in s.get("formas", [])] or None
+        malha = g.malha(f"{nome}_{k}", atrib, g.accessor_indices(s["tri"]), mat, alvos,
+                        [f"forma_{i}" for i in range(len(alvos))] if alvos else None)
+        no = g.no(f"{nome}_{k}", malha)
+        if skin is not None:
+            g.doc["nodes"][no]["skin"] = skin
+    for rotulo, anim, extras in animacoes or []:
+        esq.adicionar_animacao(g, rotulo, anim, esqueleto, nos_juntas, extras)
     return g.glb()
 
 
@@ -403,6 +496,22 @@ def instancias_cenario(x: bytes, rigidos: set[int]) -> list[tuple[int, tuple[flo
             if abs(m[3]) < 1e-3 and abs(m[7]) < 1e-3 and abs(m[11]) < 1e-3 and abs(m[15] - 1) < 1e-3 and all(abs(v) < 1e5 for v in m):
                 saida.append((r.u32_em(k + 4 * q), m))
         i = j + 1
+    return saida
+
+
+def modelos_especiais(x: bytes | None, rigidos: set[int]) -> dict[int, int]:
+    """graficos/7 do .sm2: id especial -> id rigido do nivel de detalhe mais alto. Item: cabecalho com o numero de
+    niveis e as distancias, `0x61d950c9` nas vagas sem uso, e de 1 a 4 ids rigidos a partir do byte 25 (o primeiro e o
+    mais detalhado). Conferido nos 304 itens de Earth/Hub: todos tem o id rigido no byte 25."""
+    if not x:
+        return {}
+    saida = {}
+    for eid, it in itens(x, "modelos especiais"):
+        for k in range(OFF_LOD, len(it) - 3, 4):
+            rid = struct.unpack_from("<I", it, k)[0]
+            if rid in rigidos:
+                saida[eid] = rid
+                break
     return saida
 
 
@@ -486,6 +595,80 @@ def montar_cena(nome: str, inst: list, modelos_rig: dict[int, tuple[list[dict], 
         if filhos:
             g.doc["nodes"][pai]["children"] = filhos
     return g.glb()
+
+
+def _listas_objeto(x: bytes) -> tuple[str, list[list[int]]] | None:
+    """Nome e as duas primeiras listas de um objeto (10/0): ids de OGI e ids de animacao por slot."""
+    if len(x) < 16:
+        return None
+    n = int.from_bytes(x[12:16], "little")
+    if not 0 < n < 256 or 16 + n + 4 > len(x):
+        return None
+    nome, p = x[16 : 16 + n].decode("latin-1"), 16 + n
+    ns = int.from_bytes(x[p : p + 4], "little")
+    p += 4 + 4 * ns
+    listas = []
+    for _ in range(2):
+        if ns > 256 or p + 4 > len(x):
+            break
+        k = int.from_bytes(x[p : p + 4], "little")
+        if k > 512 or p + 4 + 2 * k > len(x):
+            break
+        listas.append(list(struct.unpack_from(f"<{k}H", x, p + 4)))
+        p += 4 + 2 * k
+    return nome, listas
+
+
+def esqueletos_das_skins(topo: dict[int, bytes], skins: set[int]) -> dict[int, tuple[list[dict], list[tuple[str, dict, dict]], int | None]]:
+    """skin -> (juntas do OGI que a usa, animacoes dos objetos que usam esse OGI com o mesmo n de juntas)."""
+    if ID_CODIGO_RM2 not in topo:
+        return {}
+    try:
+        cod = secoes(topo[ID_CODIGO_RM2], "codigo")
+        ogis = dict(itens(cod[3], "OGIs")) if 3 in cod else {}
+        anims = dict(itens(cod[2], "animacoes")) if 2 in cod else {}
+        objetos = [(oid, _listas_objeto(x)) for oid, x in itens(cod[ID_OBJETOS], "objetos")] if ID_OBJETOS in cod else []
+    except ErroFormato:
+        return {}
+    skin_ogis: dict[int, list[int]] = {}
+    for gid, x in ogis.items():
+        # v1.8: id da skin pelo cabecalho do OGI (fica DESALINHADO quando ha modelos rigidos: n bytes de junta antes
+        # dos ids - Cortex OGI 84 skin 0x90395822 em 9050, Mecha OGI 465 skin 0xea5514b2); varredura alinhada e o reserva
+        sk, _bl = esq.ids_skin_blend(x)
+        if sk in skins:
+            skin_ogis.setdefault(sk, []).append(gid)
+            continue
+        for o in range(0, len(x) - 3, 4):
+            u = int.from_bytes(x[o : o + 4], "little")
+            if u in skins:
+                skin_ogis.setdefault(u, []).append(gid)
+                break
+    cache: dict[int, dict | None] = {}
+    saida = {}
+    for sid, gids in skin_ogis.items():
+        g_ok = next((g for g in gids if esq.ler_juntas(ogis[g])), None)
+        if g_ok is None:
+            continue
+        juntas = esq.ler_juntas(ogis[g_ok])
+        _sk, blend_id = esq.ids_skin_blend(ogis[g_ok])
+        lista, vistos = [], set()
+        for oid, lo in objetos:
+            if not lo or len(lo[1]) < 2 or not set(gids) & set(lo[1][0]):
+                continue
+            nome, (l_ogi, l_anim) = lo[0], lo[1][:2]
+            for slot, aid in enumerate(l_anim):
+                if aid == 0xFFFF or aid in vistos or aid not in anims:
+                    continue
+                if aid not in cache:
+                    cache[aid] = esq.ler_animacao(anims[aid])
+                a = cache[aid]
+                if a is None or len(a["juntas"]) not in (len(juntas), 1):  # 1 junta = so a raiz (ex.: giro do Crash, anim 168)
+                    continue
+                vistos.add(aid)
+                lista.append((f"anim_{aid}", a, {"animacao": aid, "objeto": nome.rsplit("|", 1)[-1], "slot": slot,
+                                                   "quadros": len(a["quadros"]), "fps": a["fps"]}))
+        saida[sid] = (juntas, lista, blend_id)
+    return saida
 
 
 def nomes_objetos(topo: dict[int, bytes]) -> dict[int, str]:
@@ -650,17 +833,37 @@ def converter(dados: bytes, esc: Escritor, opcoes: dict) -> dict:
     skins_ok = 0
     if ID_SKINS in graf and ID_MATERIAIS in graf:
         materiais = dict(itens(graf[ID_MATERIAIS], "materiais"))
-        for sid, x in itens(graf[ID_SKINS], "skins"):
+        lista_skins = itens(graf[ID_SKINS], "skins")
+        blends = dict(itens(graf[5], "blend skins")) if 5 in graf and len(graf[5]) > 12 else {}
+        esqueletos = esqueletos_das_skins(topo, {sid for sid, _ in lista_skins}) if gid == ID_GRAFICOS_RM2 else {}
+        for sid, x in lista_skins:
             try:
                 subs, mats = decodificar_skin(x)
                 exigir(any(s["tri"] for s in subs), "skin sem triangulos")
-                glb = montar_glb(f"skin_{sid:08x}", subs, mats, materiais, pngs)
+                juntas, anims, blend_id = esqueletos.get(sid, (None, [], None))
+                if juntas and max((j for s in subs for v in s["juntas"] for j in v), default=0) >= len(juntas):
+                    esc.avisar(f"skin {sid:#010x}: indice de osso alem das {len(juntas)} juntas do OGI; sai sem esqueleto")
+                    juntas, anims = None, []
+                blend = None
+                if juntas and blend_id is not None and blend_id in blends:
+                    try:
+                        blend = decodificar_blend_skin(blends[blend_id])
+                        if max((j for s in blend[0] for v in s["juntas"] for j in v), default=0) >= len(juntas):
+                            blend = None
+                    except (ErroFormato, struct.error) as e:
+                        esc.avisar(f"blend skin {blend_id:#010x}: {e}")
+                glb = montar_glb(f"skin_{sid:08x}", subs, mats, materiais, pngs, juntas, anims, blend)
             except (ErroFormato, struct.error) as e:
                 esc.avisar(f"skin {sid:#010x}: {e}")
                 continue
             nv = sum(len(s["pos"]) for s in subs)
             nt = sum(len(s["tri"]) // 3 for s in subs)
-            esc.gravar(f"modelos/skin_{sid:08x}.glb", glb, "modelo", "glb", {"vertices": nv, "triangulos": nt, "extras": {"skin": True, "pose": "ligacao"}})
+            extras = {"skin": True, "pose": "ligacao"}
+            if juntas:
+                extras.update({"juntas": len(juntas), "animacoes": len(anims)})
+            if blend:
+                extras["rosto_blend_skin"] = {"submodelos": len(blend[0]), "formas": len(blend[0][0]["formas"]) if blend[0] else 0}
+            esc.gravar(f"modelos/skin_{sid:08x}.glb", glb, "modelo", "glb", {"vertices": nv, "triangulos": nt, "extras": extras})
             skins_ok += 1
     n_obj = 0
     if gid == ID_GRAFICOS_RM2:
@@ -686,7 +889,8 @@ def converter(dados: bytes, esc: Escritor, opcoes: dict) -> dict:
         materiais = dict(itens(graf[ID_MATERIAIS], "materiais"))
         modelos = dict(itens(graf[ID_MODELOS], "modelos"))
         rig_bytes = {rid: x for k in IDS_RIGIDOS if k in graf for rid, x in itens(graf[k], "modelos rigidos")}
-        inst = instancias_cenario(topo[ID_CENARIO_SM2], set(rig_bytes))
+        lod0 = modelos_especiais(graf.get(ID_ESPECIAIS_SM2), set(rig_bytes))
+        inst = [(lod0.get(r_, r_), m) for r_, m in instancias_cenario(topo[ID_CENARIO_SM2], set(rig_bytes) | set(lod0))]
         modelos_rig: dict[int, tuple[list[dict], list[int]]] = {}
         for rid in {r_ for r_, _ in inst}:
             try:

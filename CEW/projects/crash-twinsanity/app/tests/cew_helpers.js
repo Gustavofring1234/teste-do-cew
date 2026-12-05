@@ -18,7 +18,12 @@ export function observar(page) {
 
 export async function abrir(page, url = '/') {
   await page.goto(url);
-  await page.waitForFunction(() => window.__CEW_PRONTO === true, null, { timeout: 30_000 });
+  await page.waitForFunction(() => window.__CEW_PRONTO === true, null, { timeout: 150_000 });
+  // o jogo abre na tela de titulo: Enter escolhe "Jogar" (o visualizador nao tem titulo)
+  if (await page.evaluate(() => window.__CEW_ESTADO?.tela) === 'titulo') {
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__CEW_ESTADO?.tela === 'jogo', null, { timeout: 150_000 });
+  }
 }
 
 export async function estado(page) {
@@ -56,3 +61,6 @@ export async function medirFps(page, ms = 2000) {
 }
 
 export const VIEWPORT_CELULAR = { width: 390, height: 844 };
+
+// caixa sem outra caixa empilhada em cima (as caixas sao solidas: cair "dentro" da de cima empurra o Crash para o lado)
+export const semCaixaEmCima = (caixas) => (c) => !caixas.some((o) => o !== c && !o.quebrada && Math.abs(o.x - c.x) < 0.8 && Math.abs(o.z - c.z) < 0.8 && o.y > c.y + 0.1);

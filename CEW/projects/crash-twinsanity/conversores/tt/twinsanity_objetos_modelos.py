@@ -8,13 +8,13 @@ Estrutura (little-endian), conferida em Levels/Earth/Hub/beach.rm2 e Startup/Def
     104 entradas comecando pelo OGI 0; act_EARTH_WORM9 -> OGI 272; act_GLOBAL_CRAB -> OGI 40.
   secao 10/3 (OGI, "object graphics info"): referencias u32 a ids de skin (graficos/4) e de modelo rigido
     (graficos/3). Ex.: OGI 0 -> skin 2fcaa8ac (Crash); OGI 272 -> skin 00288c6b (minhoca).
-    OGIs de 632 bytes do Default.rm2 (caixas, fruta) NAO tem referencia de modelo: so caixa delimitadora,
-    uma junta e malha de colisao; o modelo visivel delas vem de outra tabela (ainda nao decodificada).
+    OGIs de 632 bytes do Default.rm2 (caixas, fruta): o modelo rigido fica depois das juntas/pontos de saida,
+    em offset desalinhado (n bytes de junta + n u32 de modelo, byte 5 do cabecalho = n) - lido pelo cabecalho desde 2026-11-29.
   Objetos globais (id presente no Default.rm2 mas ausente na fase) usam os OGIs/graficos do Default.rm2.
   O id do asset no manifesto: assets/modelos/<arquivo>-[skin_]<id hex>-<hash>.glb (id = id do modelo).
 
 Limites: partes rigidas de um OGI com varias juntas saem sem a transformacao da junta (posicao relativa
-ainda nao decodificada); skins saem na pose de ligacao (sem esqueleto/animacao).
+ainda nao aplicada). Skins: desde a v1.7 do rm2_to_web o GLB traz o esqueleto do OGI e as animacoes do objeto.
 Uso: python twinsanity_objetos_modelos.py <fase.rm2> <Default.rm2> <asset_manifest.json> <saida.json>
 """
 
@@ -25,6 +25,8 @@ import re
 import struct
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
 
 VAZIO = 0xFFFF
 
@@ -62,18 +64,40 @@ def ler_objetos(cod: dict[int, bytes]) -> dict[int, dict]:
     return saida
 
 
-def ler_ogis(cod: dict[int, bytes], graf: dict[int, bytes]) -> dict[int, list[tuple[str, int]]]:
+def ler_ogis(cod: dict[int, bytes], graf: dict[int, bytes], juntas_de: dict | None = None, poses: dict | None = None) -> dict[int, list[tuple[str, int]]]:
+    """Atualizacao 30: `juntas_de[ogi][modelo] = indice da junta` e `poses[ogi]` = juntas (ler_juntas) para montar as partes rigidas."""
     rig, skins = ids(graf.get(3, b"")), ids(graf.get(4, b""))
+    juntas_de = {} if juntas_de is None else juntas_de
     saida = {}
     for gid, x in secoes(cod[3]).items():
         refs = []
+        # modelos rigidos pelo cabecalho (layout do GraphicsInfo.cs): depois das juntas (100 B) e dos pontos de saida
+        # (72 B) vem n bytes de indice de junta e n u32 de id de modelo - desalinhado, por isso a varredura nao achava
+        # (caixas/frutas do Default.rm2: OGI 4 -> 0x6c80c472)
+        nj, ne, nm = x[0], x[1], x[5] if len(x) > 5 else 0
+        p = 0x30 + 100 * nj + 72 * ne
+        if nm and p + 5 * nm <= len(x):
+            idx_junta = list(x[p:p + nm])
+            for mid, kj in zip(struct.unpack_from(f"<{nm}I", x, p + nm), idx_junta):
+                if mid in rig:
+                    refs.append(("rigido", mid))
+                    juntas_de.setdefault(gid, {}).setdefault(mid, kj)
+        # skin pelo cabecalho (desalinhada quando ha modelos rigidos: Cortex OGI 84, Mecha OGI 465) - antes so a
+        # varredura alinhada abaixo, e o chefe saia so com as pecas rigidas
+        from twinsanity_esqueleto import ids_skin_blend
+        sk, _bl = ids_skin_blend(x)
+        if sk in skins:
+            refs.insert(0, ("skin", sk))
         for o in range(0, len(x) - 3, 4):
             u = struct.unpack_from("<I", x, o)[0]
-            if u in skins:
+            if u in skins and ("skin", u) not in refs:
                 refs.append(("skin", u))
-            elif u in rig:
+            elif u in rig and ("rigido", u) not in refs:
                 refs.append(("rigido", u))
         saida[gid] = refs
+        if poses is not None and gid in juntas_de:
+            from twinsanity_esqueleto import ler_juntas
+            poses[gid] = ler_juntas(x)
     return saida
 
 
@@ -94,7 +118,8 @@ def vincular(fase: Path, default: Path, manifesto: dict) -> dict:
     for rotulo, arq in (("fase", fase), ("global", default)):
         top = secoes(arq.read_bytes())
         cod, graf = secoes(top[10]), secoes(top[11])
-        fonte[rotulo] = {"objetos": ler_objetos(cod), "ogis": ler_ogis(cod, graf),
+        jd, ps = {}, {}
+        fonte[rotulo] = {"objetos": ler_objetos(cod), "ogis": ler_ogis(cod, graf, jd, ps), "juntas": jd, "poses": ps,
                          "assets": indice_assets(manifesto, "/".join(arq.parts[-3:]) if rotulo == "fase" else "Startup/Default.rm2")}
     objetos = {}
     for rotulo in ("global", "fase"):  # a definicao da fase tem prioridade sobre a global
@@ -118,7 +143,15 @@ def vincular(fase: Path, default: Path, manifesto: dict) -> dict:
             escolhido, modelos = g, []
             for tipo, mid in refs:
                 aid = f["assets"].get((tipo, mid))
-                modelos.append({"tipo": tipo, "modelo": f"{mid:08x}", "asset_id": aid})
+                m = {"tipo": tipo, "modelo": f"{mid:08x}", "asset_id": aid}
+                # parte rigida de um OGI com varias juntas: junta + pose de ligacao (T2/Q2 mundial) para montar o personagem
+                kj = f["juntas"].get(g, {}).get(mid)
+                pj = f["poses"].get(g)
+                if tipo == "rigido" and kj is not None and pj and len(pj) > 1 and kj < len(pj):
+                    m["junta"] = kj
+                    m["t"] = [round(v, 5) for v in pj[kj]["t_mundo"]]
+                    m["q"] = [round(v, 6) for v in pj[kj]["q_mundo"]]
+                modelos.append(m)
             motivo = None
             break
         saida[str(oid)] = {"nome": o["nome"], "origem": rotulo, "ogi": escolhido, "modelos": modelos,
@@ -135,7 +168,7 @@ def main(argv: list[str]) -> int:
     objs = vincular(fase, default, manifesto)
     doc = {"schema_version": "1.0", "gerado_por": "cew", "fase": fase.name,
            "conversor": "projeto:conversores/tt/twinsanity_objetos_modelos.py",
-           "limites": "skins na pose de ligacao; partes rigidas sem transformacao de junta; OGIs sem modelo ficam pendentes",
+           "limites": "skins na pose de ligacao; partes rigidas na pose de ligacao da junta (sem animacao); OGIs sem modelo ficam pendentes",
            "objetos": objs}
     saida.parent.mkdir(parents=True, exist_ok=True)
     saida.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

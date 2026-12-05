@@ -10,6 +10,7 @@ const PADRAO = {
   baixo: { teclas: ['ArrowDown', 'KeyS'], gamepad: { botoes: [13], eixo: [1, 1] } },
   pular: { teclas: ['Space', 'KeyZ'], gamepad: { botoes: [0] } },
   acao: { teclas: ['KeyX', 'Enter'], gamepad: { botoes: [2] } },
+  agachar: { teclas: ['ShiftLeft', 'ShiftRight', 'KeyC'], gamepad: { botoes: [1] } },   // golpe forte (no ar) e deslize (correndo)
   pausa: { teclas: ['Escape', 'KeyP'], gamepad: { botoes: [9] } },
 };
 
@@ -17,12 +18,12 @@ export async function carregarControles(manifesto) {
   const a = manifesto.bruto.assets.find((x) => x.tipo === 'dados' && /(^|\/)controles[-.]/.test(x.caminho_web));
   if (!a) return { acoes: PADRAO };
   const doc = await (await fetch(manifesto.url(a))).json();
-  return { acoes: doc.acoes };
+  return { acoes: { ...PADRAO, ...doc.acoes } };   // acoes novas do padrao (ex.: agachar) entram mesmo com controles.json antigo
 }
 
 export class Entrada {
   constructor(mapa = { acoes: PADRAO }, alvo = window) {
-    this.mapa = mapa.acoes;
+    this.mapa = { ...PADRAO, ...mapa.acoes };   // jogo.js passa o controles.json cru (sem 'agachar'): sem o padrao, Shift/C nao faziam nada
     this.teclas = new Set();
     this.toque = new Set();
     this.anterior = {};
