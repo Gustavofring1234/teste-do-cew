@@ -16,11 +16,15 @@ test('tocar superficie mortal mata, toca a morte e volta ao checkpoint', async (
   expect(await page.evaluate((q) => window.__CEW_TESTE.perigo(q.x, q.y, q.z), p)).toBe('afogar');
   expect(await page.evaluate((q) => window.__CEW_TESTE.perigo(q.x, q.y + 3, q.z), p)).toBeNull();
   const vidas0 = antes.hud.vidas;
-  await page.evaluate((q) => window.__CEW_TESTE.posicionar(q.x, q.y + 0.4, q.z), p);
+  // tempo de JOGO pelo gancho avancar (a ~0,5-1 fps o laco anda so 5 passos de 1/60 s por quadro; a cena da morte dura segundos)
+  await page.evaluate((q) => { window.__CEW_TESTE.posicionar(q.x, q.y + 0.4, q.z); window.__CEW_TESTE.avancar(5, '(e) => e.jogador.mortes >= 1'); }, p);
   const e = await esperarEstado(page, (s) => (s.jogador?.mortes || 0) >= 1, 15_000);
   expect(e.jogador.causaMorte).toBe('afogar');   // tipo 23 = fundo do mar
   expect(['queda', 'anjo', 'subida']).toContain(e.jogador.morrendo.fase);
+  await page.evaluate(() => window.__CEW_TESTE.avancar(10, "(e) => e.jogador.morrendo?.fase === 'anjo'"));
   await esperarEstado(page, (s) => s.jogador?.morrendo?.fase === 'anjo', 15_000);
+  await page.evaluate(() => window.__CEW_TESTE.avancar(15, '(e) => !e.jogador.morrendo'));
+  await page.waitForFunction((v) => window.__CEW_ESTADO.hud?.vidas === v - 1, vidas0, { timeout: 15_000 });   // o placar desconta a vida no quadro
   const e2 = await esperarEstado(page, (s) => !s.jogador?.morrendo, 20_000);
   expect(e2.hud.vidas).toBe(vidas0 - 1);
   const hist = e2.animacao.historico.join(' ');
@@ -37,9 +41,11 @@ for (const [causa, esperado] of [['criatura', /morte_generico:anim_14/], ['explo
     const obs = observar(page);
     await abrir(page, '/jogo.html?fase=beach');
     expect(await page.evaluate((c) => window.__CEW_TESTE.ferir(c), causa)).toBe(true);
+    await page.evaluate(() => window.__CEW_TESTE.avancar(15, "(e) => e.jogador.morrendo?.fase === 'subida'"));
     const e = await esperarEstado(page, (s) => s.jogador?.morrendo?.fase === 'subida', 15_000);
     expect(e.jogador.causaMorte).toBe(causa);
     expect(e.animacao.historico.join(' ')).toMatch(esperado);
+    await page.evaluate(() => window.__CEW_TESTE.avancar(15, '(e) => !e.jogador.morrendo'));
     await esperarEstado(page, (s) => !s.jogador?.morrendo, 15_000);
     expect(obs.erros).toEqual([]);
   });
@@ -51,7 +57,9 @@ test('apos reaparecer volta ao ocioso e anda (nao fica deitado)', async ({ page 
   const obs = observar(page);
   await abrir(page, '/jogo.html?fase=beach');
   expect(await page.evaluate(() => window.__CEW_TESTE.ferir('criatura'))).toBe(true);
+  await page.evaluate(() => window.__CEW_TESTE.avancar(15, "(e) => e.jogador.morrendo?.fase === 'subida'"));
   await esperarEstado(page, (s) => s.jogador?.morrendo?.fase === 'subida', 15_000);
+  await page.evaluate(() => { window.__CEW_TESTE.avancar(15, '(e) => !e.jogador.morrendo'); window.__CEW_TESTE.avancar(0.3); });
   await esperarEstado(page, (s) => !s.jogador?.morrendo && s.jogador?.mortes === 1, 15_000);
   const e = await esperarEstado(page, (s) => ['COM_CRASH_IDLE', 'COM_CRASH_RUN'].includes(s.animacao?.script), 15_000);
   expect(e.animacao.historico.at(-1)).not.toMatch(/morte/);
@@ -62,7 +70,7 @@ test('apos reaparecer volta ao ocioso e anda (nao fica deitado)', async ({ page 
   const x0 = e.jogador.x, z0 = e.jogador.z;
   await page.locator('canvas').first().click({ position: { x: 5, y: 5 } });
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(1200);
+  await page.evaluate(() => window.__CEW_TESTE.avancar(1.2));   // a tecla segue apertada enquanto o jogo avanca 1,2 s
   await page.keyboard.up('KeyW');
   const f = await esperarEstado(page, (s) => s.animacao?.script != null);
   expect(Math.hypot(f.jogador.x - x0, f.jogador.z - z0)).toBeGreaterThan(1);

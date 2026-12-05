@@ -882,7 +882,7 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
 - PROVISORIO: o corpo do Cortex continua uma figura de primitivas (o objeto 594 so tem 2 pecas rigidas convertidas; a prancha 396 e
   o modelo real), animacoes do Cortex/Mecha-Bandicoot (objeto 626) nao ligadas, tempos/raios/velocidades dos ataques, reinicio
   (regra do original nao lida).
-- Confirmado no navegador (porta 4185): `tests/chefe.spec.js` 4/4 — o teste usava o centro da arena em coordenadas da praia (quebrou com a raiz em huba); agora le `estado.chefe.centro` e roda os lacos num so evaluate; novo caso com `?cenas=1`: intro ao comecar, 4 golpes -> vigia chama a vitoria (H01_f) -> CONTINUA...; morte reinicia (golpes/fase 0, 'espera').
+- Confirmado no navegador (porta 4185): `tests/chefe.spec.js` 4/4 — o teste usava o centro da arena em coordenadas da praia (quebrou com a raiz em huba); agora le `estado.chefe.centro` e roda os lacos num so evaluate; novo caso com `?cenas=1`: intro ao comecar, 4 golpes -> vigia chama a vitoria (H01_f) -> CONTINUA...; morte reinicia (golpes/fase 0, 'espera'). Depois: `tocar()` das cutscenes reserva a cena antes do `await` do manifesto (abertura e vitoria podiam tocar juntas no mesmo <video> e a vitoria nunca terminava); esperas pelo H01_f com `polling` por tempo (por rAF nao reavaliavam com o video por cima); chefe + chefe_modelo + cutscenes 9/9.
 
 ### Atualizacao — rota (praia -> hub -> bossarea)
 - Dados: ligacoes.json monta 10 pedacos a partir da praia (huba -70,0,42; hubb via huba; bossarea +41,+42,+72; highpath via bossarea;
@@ -993,4 +993,42 @@ temporario de outro agente, ja removido). Nao foram classificadas como bug de lo
 **PROVISORIO**: tudo que nao tem evidencia de dados (alturas/velocidades dos mecanismos, golpe forte/deslize, janela da caixa multipla,
 faixa 77, H01_f como vitoria, cartao do chefe, gzip/visual proprio). **Falta para jogar de ponta a ponta**: ligar pier e as portas entre
 beach -> huba -> hubb (montagem unica ou troca de pedaco com carregamento), travessia hubb -> highpath -> bossarea (hoje so por teleporte
-`?inicio=`), cena de vitoria no motor (E3/CLOTHES_CS), tela de carregamento, e estabilizar a suite sob carga.
+`?inicio=`; a plataforma da highpath ja sobe com o Crash), cena de vitoria no motor (E3/CLOTHES_CS), tela de carregamento ENTRE fases (a
+inicial existe; hoje o mundo e montado inteiro de uma vez), reconverter as outras fases com o conversor v1.8, e estabilizar a suite sob carga.
+
+**Estado atual (conferido apos o commit c5ec59c)**: "Jogar" comeca em huba (`?fase=beach` volta a praia; `?inicio=<pedaco>` nasce no
+CRASH do pedaco); o chefe usa o modelo real do Cortex (594, skin de 50 juntas animada pelos DoAnim) e o Mecha-Bandicoot (626, PROVISORIO
+de pe fora do anel) - a nota de "primitivas" na secao do chefe ficou superada pela secao do modelo; visual proprio desligado por padrao;
+musica 27/30/77; tela de carregamento com barra (0-100%) so no carregamento inicial. Ganchos de teste novos: `__CEW_TESTE.avancar(seg, ate,
+{girar})` (passo fixo + quadro sem depender do FPS) e reserva da cutscene antes do `await` (duas cenas nao dividem mais o `<video>`).
+
+**Bugs corrigidos na revisao** (edicoes pequenas): (1) detonador usado depois do checkpoint nunca voltava (`usada` nao resetava em
+`restaurarDepoisDe`, enquanto os nitros ligados voltavam) -> o trecho do hubb travava apos morrer; agora o detonador guarda a ordem do
+uso (`marcarOrdem`), volta com as caixas e a escala "apertada" e desfeita; (2) a plataforma da highpath ficava la em cima para sempre:
+morrer e reaparecer abaixo dela impedia subir de novo -> ao reaparecer ela volta para baixo se o checkpoint fica abaixo da metade da
+subida, e as bolas cuspidas somem; (3) a colisao da tora deitada usava a altura fixa (16,45 m) e nao a do modelo (`m.altura`).
+
+### Atualizacao — estabilizacao dos testes (2026-12-05)
+**Causa comum**: sem GPU (SwiftShader, carga ~14 em 4 nucleos) o jogo roda a ~0,5-1 fps; o laco fixo anda no maximo 5 passos de
+1/60 s por quadro e o que roda por quadro (criaturas, chefe, Aku Aku...) usa dt limitado a 0,1 s. Esperas de RELOGIO (20 s, 2,5 s,
+40 s) avancavam so ~0,1-2 s de JOGO: a cena da morte (varios s de jogo) nao terminava, o Crash nem chegava a parede, o caranguejo nao
+completava DAMAGED_SPIN -> DESTROY. Nao era bug de logica.
+- **Jogo** (`jogo.js`): o passo fixo virou `passoLogico` e o bloco por quadro virou `atualizarQuadro(dt)` (mesmo comportamento);
+  gancho novo `__CEW_TESTE.avancar(seg, ate?, { girar })` avanca tempo de JOGO na hora (passo fixo + bloco por quadro a 1/60 s),
+  com parada opcional por condicao e giro apertado/solto (via `entrada.toque`).
+- **Testes**: aku_checkpoint, morte, inimigos, colisao e hub passaram a usar `avancar` (condicao num so evaluate) no lugar de
+  `waitForTimeout`/`setTimeout`. colisao: na diagonal o Crash desliza e contorna a quina, entao a checagem "reta partida->fim nao
+  cruza parede" era falsa; agora confere cada trecho de um passo. sessao: exigia 5 fps (150 quadros/30 s); agora fps minimo
+  `CEW_FPS_MIN` (padrao 0,25) e "travou" = mais de `CEW_TRAVA_S` (8 s) sem quadro. cutscenes (chefe): se o H01_f ja tinha acabado, o
+  Escape caia na tela "CONTINUA..." e RECARREGAVA a pagina (#cenaFim sumia); agora so pula (`__CEW_CENAS.pular()`) se o video ainda toca.
+  percurso:28 (highpath -> bossarea): 3 pulos de forma deterministica com `?fase=beach` (os 12 vinham das coordenadas da praia lidas no
+  mundo de huba, antes de o teste abrir `?fase=beach`); sem mudanca.
+
+| Verificacao | Resultado |
+|---|---|
+| Playwright (porta 4189, --workers=1, tudo menos chefe.spec.js) | **40/40 aprovados** (11,8 min) |
+| aku_checkpoint 2, morte 4, inimigos 2, colisao 1, hub 4, percurso 9 | aprovados (isolados e na suite) |
+| musica 3, cutscenes 4, sessao 1, visual_proprio 1, chefe_modelo 1 | aprovados |
+| `node tests/nucleo_node.mjs` / `hub_node.mjs` | 36 / 14 casos aprovados |
+| `node tests/percurso_node.mjs` | 2/2 trechos com caminho (beach->huba 5 pulos, huba->hubb 0) |
+| `vite build` (sem copiar `web/`: publicDir desligado, saida no scratchpad, apagada) | OK, 808 KB |

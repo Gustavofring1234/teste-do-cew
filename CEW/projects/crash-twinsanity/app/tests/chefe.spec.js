@@ -18,7 +18,7 @@ const comecarLuta = (page, aku = true) => page.evaluate((aku) => {
 test('chefe: comeca ao entrar na arena, tiro devolvido com o giro da o golpe 1, 4 golpes vencem', async ({ page }) => {
   test.setTimeout(300_000);
   const obs = observar(page);
-  await abrirLento(page, '/jogo.html?inicio=bossarea');
+  await abrirLento(page, '/jogo.html?fase=beach&inicio=bossarea');
   expect((await estado(page)).inicio).toBe('bossarea');
   const c0 = await chefe(page);
   expect(c0.estado).toBe('espera');
@@ -51,7 +51,7 @@ test('chefe: comeca ao entrar na arena, tiro devolvido com o giro da o golpe 1, 
 test('chefe: as bombas ferem o Crash sem Aku Aku e o fazem voltar ao checkpoint da arena', async ({ page }) => {
   test.setTimeout(300_000);
   const obs = observar(page);
-  await abrirLento(page, '/jogo.html?inicio=bossarea');
+  await abrirLento(page, '/jogo.html?fase=beach&inicio=bossarea');
   expect((await comecarLuta(page, false)).estado).not.toBe('espera');
   // parado perto do meio da arena as ondas (laser/bombas/tiro) acabam acertando; a morte reinicia a luta (reinicios sobe)
   const r = await page.evaluate(() => {
@@ -69,7 +69,7 @@ test('chefe: as bombas ferem o Crash sem Aku Aku e o fazem voltar ao checkpoint 
 test('chefe: morrer reinicia a luta (golpes zerados)', async ({ page }) => {
   test.setTimeout(300_000);
   const obs = observar(page);
-  await abrirLento(page, '/jogo.html?inicio=bossarea');
+  await abrirLento(page, '/jogo.html?fase=beach&inicio=bossarea');
   expect((await comecarLuta(page, false)).estado).not.toBe('espera');
   // leva 1 golpe (ajuda de depuracao), depois o Crash morre (sem Aku Aku): a luta volta ao inicio
   const r = await page.evaluate(() => {
@@ -91,7 +91,7 @@ test('chefe: morrer reinicia a luta (golpes zerados)', async ({ page }) => {
 test('chefe: com cutscenes ligadas, o inicio da luta mostra a intro e a derrota dispara a vitoria (H01_f) sozinha', async ({ page }) => {
   test.setTimeout(300_000);
   const obs = observar(page);
-  await abrirLento(page, '/jogo.html?inicio=bossarea&cenas=1');
+  await abrirLento(page, '/jogo.html?fase=beach&inicio=bossarea&cenas=1');
   await page.evaluate(() => { window.__CEW_CENAS.fluxo.atrasoVitoria_s = 0.5; window.__CEW_CENAS.fluxo.introChefe_s = 1; });
   expect((await comecarLuta(page)).estado).not.toBe('espera');
   // o vigia das cutscenes ve estado.chefe sair de 'espera' e mostra o cartao de intro
@@ -103,8 +103,10 @@ test('chefe: com cutscenes ligadas, o inicio da luta mostra a intro e a derrota 
     return T.chefe();
   });
   expect(fim.derrotado).toBe(true);
-  await page.waitForFunction(() => window.__CEW_ESTADO.cena_ativa?.nome === 'h01_f', null, { timeout: 90_000 });
+  await page.waitForFunction(() => window.__CEW_CENAS.historico.some((h) => h.nome === 'h01_f'), null, { timeout: 90_000, polling: 500 });
   await page.keyboard.press('Escape');
+  const diag = () => page.evaluate(() => JSON.stringify({ h: window.__CEW_CENAS.historico, ativa: window.__CEW_ESTADO.cena_ativa, tocando: window.__CEW_CENAS.tocando() }));
+  await page.waitForFunction(() => window.__CEW_CENAS.historico.some((h) => h.nome === 'fim_de_trecho'), null, { timeout: 60_000 }).catch(async (err) => { throw new Error(`${err.message}\n${await diag()}`); });
   await expect(page.locator('#cenaFim')).toBeVisible({ timeout: 60_000 });
   // (o "Jogar" da tela de titulo, que abrir() aperta, toca antes a abertura H01_a: fica fora da comparacao)
   expect(await page.evaluate(() => window.__CEW_CENAS.historico.filter((h) => h.nome !== 'h01_a').map((h) => `${h.nome}:${h.fase}`))).toEqual(

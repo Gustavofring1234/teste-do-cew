@@ -81,9 +81,10 @@ export function iniciarCenas({ ligarSempre = false } = {}) {
   async function tocar(nome) {
     nome = String(nome).toLowerCase();
     if (ativo) return 'ocupado';
-    const u = (await carregarUrls())[nome];
-    if (!u) { console.warn('cutscene sem video:', nome); return 'erro'; }
-    ativo = true;
+    ativo = true;   // reserva antes do await: sem isso duas cenas (ex.: abertura e vitoria) passavam juntas pela checagem e dividiam o <video>
+    let u;
+    try { u = (await carregarUrls())[nome]; } catch (err) { ativo = false; throw err; }
+    if (!u) { ativo = false; console.warn('cutscene sem video:', nome); return 'erro'; }
     const jaPausado = !!jogo()?.pausado;
     pausarJogo(true);
     estadoApp({ cena_ativa: { nome, tipo: 'video' } });

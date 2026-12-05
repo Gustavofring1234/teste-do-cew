@@ -50,21 +50,24 @@ test('tocar(nome): fim natural, botao pular e o jogo ja pausado continua pausado
 
 test('chefe: intro (cartao) ao comecar a luta e, ao vencer, video H01_f e "CONTINUA..."', async ({ page }) => {
   test.setTimeout(240_000);
-  await page.goto('/jogo.html?cenas=1&direto=1&inicio=bossarea');
+  await page.goto('/jogo.html?fase=beach&cenas=1&direto=1&inicio=bossarea');
   await pronto(page);
   await page.waitForFunction(() => window.__CEW_TESTE?.chefe(), null, { timeout: 120_000 });
-  await page.evaluate(() => { window.__CEW_CENAS.fluxo.atrasoVitoria_s = 0.5; window.__CEW_CENAS.fluxo.introChefe_s = 4; });
+  await page.evaluate(() => { window.__CEW_CENAS.fluxo.atrasoVitoria_s = 0.5; window.__CEW_CENAS.fluxo.introChefe_s = 20; });   // cartao longo: a ~1 quadro/s o teste so le o DOM segundos depois
   // a luta comeca perto da arena: o Crash ja nasce no pedaco; leva-o ao centro se for preciso
   const c = await page.evaluate(() => window.__CEW_TESTE.chefe());
   await page.evaluate((p) => window.__CEW_TESTE.posicionar(p[0], p[1] + 1, p[2]), c.centro);
   await page.waitForFunction(() => window.__CEW_ESTADO.cena_ativa?.nome === 'intro_chefe', null, { timeout: 15_000 });
   await expect(page.locator('#cenaCartao')).toBeVisible();
-  await page.waitForFunction(() => window.__CEW_ESTADO.cena_ativa === null, null, { timeout: 10_000 });
+  await page.waitForFunction(() => window.__CEW_ESTADO.cena_ativa === null, null, { timeout: 60_000 });
   // vitoria: o agente do chefe chama window.__CEW_CENAS.vitoria() (o vigia tambem detecta chefe.derrotado)
   await page.evaluate(() => window.__CEW_CENAS.vitoria());
-  await page.waitForFunction(() => window.__CEW_ESTADO.cena_ativa?.nome === 'h01_f', null, { timeout: 10_000 });
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#cenaFim')).toBeVisible();
+  // polling por tempo: com o video por cima a espera por rAF nao era reavaliada e perdia a cena inteira (70 s)
+  await page.waitForFunction(() => window.__CEW_CENAS.historico.some((h) => h.nome === 'h01_f'), null, { timeout: 60_000, polling: 500 }).catch(async (err) => { throw new Error(err.message + '\n' + await page.evaluate(() => JSON.stringify({ h: window.__CEW_CENAS.historico, ativa: window.__CEW_ESTADO.cena_ativa, ultima: window.__CEW_ESTADO.ultima_cena, chefe: window.__CEW_ESTADO.chefe?.estado }))); });
+  // so pula se o H01_f ainda estiver tocando: se o video ja acabou (a ~1 fps o teste chega tarde), a tela "CONTINUA..." ja esta
+  // aberta e qualquer tecla nela recarrega a pagina (era isso que escondia #cenaFim)
+  if (await page.evaluate(() => window.__CEW_CENAS.tocando() === 'h01_f')) await page.evaluate(() => window.__CEW_CENAS.pular());
+  await expect(page.locator('#cenaFim')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('#cenaFim')).toContainText('CONTINUA');
   expect(await page.evaluate(() => window.__CEW_CENAS.historico.map((h) => `${h.nome}:${h.fase}`))).toEqual(
     ['intro_chefe:inicio', 'intro_chefe:fim', 'h01_f:inicio', 'h01_f:fim', 'fim_de_trecho:inicio']);

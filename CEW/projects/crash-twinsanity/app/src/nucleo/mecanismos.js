@@ -127,7 +127,7 @@ export function passoBolas(bolas, j, dt) {
 export function mundoComMecanismos(mundo, lista) {
   const dentroTora = (m, x, z) => {
     // tora deitada: faixa da base (m.x, m.z) ao pe, de meia largura TORA.meia_largura_m
-    const fx = m.dx * TORA.altura_m, fz = m.dz * TORA.altura_m, L = Math.hypot(fx, fz) || 1;
+    const fx = m.dx * (m.altura ?? TORA.altura_m), fz = m.dz * (m.altura ?? TORA.altura_m), L = Math.hypot(fx, fz) || 1;
     const ux = fx / L, uz = fz / L, px = x - m.x, pz = z - m.z;
     const a = px * ux + pz * uz, b = Math.abs(-px * uz + pz * ux);
     return a > -TORA.meia_largura_m && a < L + TORA.meia_largura_m && b < TORA.meia_largura_m;

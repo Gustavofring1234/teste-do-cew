@@ -15,22 +15,28 @@ test('Crash correndo contra uma parede real da praia nao atravessa', async ({ pa
     const r = await page.evaluate(async ({ a, ang }) => {
       const T = window.__CEW_TESTE;
       T.posicionar(a.x, a.y + 0.05, a.z);
-      await new Promise((ok) => setTimeout(ok, 300));
+      T.avancar(0.3);   // tempo de JOGO (a ~0,5-1 fps um setTimeout de 2,5 s andava so ~0,1 s de jogo e nem chegava na parede)
       const rad = ang * Math.PI / 180;
       const dx = a.dx * Math.cos(rad) - a.dz * Math.sin(rad), dz = a.dx * Math.sin(rad) + a.dz * Math.cos(rad);
       T.entrada({ x: dx, z: dz });
-      await new Promise((ok) => setTimeout(ok, 2500));
+      // anda 2,5 s de jogo passo a passo e confere cada trecho percorrido (na diagonal ele desliza pela parede e pode contornar
+      // uma quina: a reta partida->fim cruzaria a parede sem que o Crash a tenha atravessado)
+      let cruzou = null, p = { ...window.__CEW_ESTADO.jogador };
+      for (let i = 0; i < 150; i++) {
+        T.avancar(1 / 60);
+        const q = window.__CEW_ESTADO.jogador, l = Math.hypot(q.x - p.x, q.z - p.z);
+        if (!cruzou && l > 1e-3 && Math.abs(q.y - p.y) < 0.3 && T.parede(p.x, p.y + 0.55, p.z, (q.x - p.x) / l, (q.z - p.z) / l, l)) cruzou = { de: p, para: { ...q } };
+        p = { ...q };
+      }
       T.entrada(null);
       const s = window.__CEW_ESTADO.jogador;
-      return { x: s.x, y: s.y, z: s.z };
+      return { x: s.x, y: s.y, z: s.z, cruzou };
     }, { a: alvo, ang });
     // lado da parede: projecao na direcao original (a parede esta a alvo.dist do ponto de partida)
     const avancou = (r.x - alvo.x) * alvo.dx + (r.z - alvo.z) * alvo.dz;
     if (ang === 0) expect(avancou, `passou da parede (${JSON.stringify(r)})`).toBeLessThan(alvo.dist + 0.05);
-    // o segmento da partida ate onde parou nao cruza parede (ficou do lado de ca, deslizando)
-    const len = Math.hypot(r.x - alvo.x, r.z - alvo.z);
-    const cruzou = len > 0.01 && await page.evaluate(({ a, r, len }) => window.__CEW_TESTE.parede(a.x, a.y + 0.55, a.z, (r.x - a.x) / len, (r.z - a.z) / len, len), { a: alvo, r, len });
-    expect(cruzou, `angulo ${ang}: atravessou (${JSON.stringify(r)})`).toBe(false);
+    // nenhum trecho de um passo cruzou parede (ficou do lado de ca, deslizando)
+    expect(r.cruzou, `angulo ${ang}: atravessou (${JSON.stringify(r)})`).toBeNull();
   }
   const e = await estado(page);
   expect(e.jogador.colisoes || 0).toBeGreaterThan(0);

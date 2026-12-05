@@ -1217,8 +1217,12 @@ async function iniciar() {
   let morriaAntes = false, caixasVoltaram = 0;
   const aoReaparecer = () => {
     const v = restaurarDepoisDe(caixas, ordemCheckpoint);
-    for (const c of v) { c.m.visible = true; if (TIPOS_CAIXA[c.tipo].conta) placar.caixas = Math.max(0, placar.caixas - 1); }
+    for (const c of v) { c.m.visible = true; if (c.tipo === 'detonador') c.m.scale.y = 1; if (TIPOS_CAIXA[c.tipo].conta) placar.caixas = Math.max(0, placar.caixas - 1); }
     caixasVoltaram += v.length;
+    // mecanismos: a plataforma que ja subiu volta para baixo se o checkpoint fica abaixo do topo (senao o Crash nao sobe de novo); bolas somem
+    const ck = j.checkpoint;
+    for (const q of mecs) if (q.tipo === 'plataforma' && q.estado !== 'parada' && ck && ck.y < q.y0 + q.subida / 2) Object.assign(q, { estado: 'parada', dy: 0, y: q.y0 });
+    bolasMec.length = 0;
   };
 
   // --- Aku Aku (objeto AKUMASK 348: modelo rigido 98330d7f; script COM_AKUMASK_DEFAULT so chama os nativos 645/655; sons do
@@ -1277,7 +1281,7 @@ async function iniciar() {
   let entradaTeste = null, detonacoes = 0;
   const coletaveisPegos = {};
   const mundoJogador = mundoComMecanismos(new URLSearchParams(location.search).get('caixas_solidas') === '0' ? mundo : mundoComCaixas(mundo, caixas), mecs);
-  const laco = criarLacoFixo(cfg.laco_hz, (dt) => {
+  const passoLogico = (dt) => {
     const a = entrada.atualizar();
     if (ui.tela) return;   // titulo/pausa/controles: o menu tem o teclado
     if (entrada.apertou('pausa')) { pausado = true; ui.abrir('telaPausa', opcao); return; }
@@ -1350,7 +1354,8 @@ async function iniciar() {
         else { const rx = coletar(placar, it); if (rx) tocarScript(it.sons, it.tabelaSons, rx); coletaveisPegos[it.tipo] = (coletaveisPegos[it.tipo] || 0) + 1; }   // gema/cristal/vida/saude (nucleo/coletaveis.js)   // WUMPA_PICKUP (a fruta da fase nao tem script: PROVISORIO)
       }
     }
-  });
+  };
+  const laco = criarLacoFixo(cfg.laco_hz, passoLogico);
 
 
   // ------------------------------------------------------------ chefe da bossarea (nucleo/chefe.js; ataques dos scripts, tempos PROVISORIOS)
@@ -1523,6 +1528,22 @@ async function iniciar() {
     },
     chefeObjeto: () => (chefe ? { tiro: chefe.tiro && { ...chefe.tiro }, bombas: chefe.bombas.map((b) => ({ ...b })), zonas: chefe.zonas.map((z) => ({ ...z })), mira: chefe.mira && { ...chefe.mira }, pos: { ...chefe.pos } } : null),
     posicionar(x, y, z) { Object.assign(j, { x, y, z, vx: 0, vy: 0, vz: 0, noChao: false }); },
+    // gancho de teste: avanca seg de jogo AGORA (passo fixo + o que roda por quadro, em passos de 1/laco_hz), sem depender da
+    // taxa de quadros (SwiftShader ~0,5-1 fps: o laco so anda 5 passos por quadro). ate(e) opcional (string de funcao sobre
+    // __CEW_ESTADO-like {jogador}) para parar antes; girar=true aperta o giro a cada passo. Devolve o tempo avancado.
+    avancar(seg, ate, { girar = false } = {}) {
+      const dt = 1 / cfg.laco_hz, f = ate ? new Function('e', `return (${ate})(e)`) : null;
+      let t = 0, n = 0;
+      for (; t < seg; t += dt, n++) {
+        if (girar) { if (n % 2 === 0) entrada.toque.add('acao'); else entrada.toque.delete('acao'); }   // aperta/solta o giro
+        passoLogico(dt);
+        if (!pausado) atualizarQuadro(dt);
+        if (f && f({ jogador: resumoJogador(j), criaturas: window.__CEW_TESTE.criaturas() })) break;
+      }
+      if (girar) entrada.toque.delete('acao');
+      estado({ jogador: resumoJogador(j) });
+      return +t.toFixed(3);
+    },
     entrada(d) { entradaTeste = d ? { x: d.x, z: d.z } : null; },
     aku: () => ({ nivel: j.aku || 0, visivel: !!aku.m?.visible, modelo: !!aku.m, x: aku.pos.x, y: aku.pos.y, z: aku.pos.z, invencivel: j.invencivel || 0, absorvidos: aku.absorvidos }),
     darAku: (n = 1) => { if (darAku(j, n)) akuPegou(); return j.aku; },
@@ -1595,23 +1616,25 @@ async function iniciar() {
     criaturas: () => criaturas.map((c) => ({ morta: !!c.morta, toque: c.ultimoToque || null, flags: c.inst?.flags ?? null, script: c.script, mov: c.mov, andou: c.andou || 0, pontos: c.pontos?.length || 0, animacoes: c.animacoes, historico: c.historico, nome: c.nome, navPts: c.navPts?.length || 0, navRotas: c.navRotas || 0, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes, raio: c.raio, raioSair: c.raioSair, raioDoScript: c.raioDoScript, velPersegue: c.velPersegue, scriptReacao: c.scriptReacao })),
   };
 
+  // o que roda uma vez por quadro (fora do passo fixo): animacao, criaturas, chefe, particulas, sombras, Aku Aku, mecanismos, checkpoint
+  function atualizarQuadro(dtQuadro) {
+    animar(dtQuadro);
+    rolarTexturas(dtQuadro);
+    atualizarCriaturas(dtQuadro);
+    atualizarChefe(dtQuadro);
+    atualizarParticulas(dtQuadro);
+    atualizarSombras();
+    atualizarAku(dtQuadro);
+    atualizarMecanismos();
+    atualizarCheckpoint(dtQuadro);
+    if (morriaAntes && !j.morrendo) aoReaparecer();
+    morriaAntes = !!j.morrendo;
+  }
   let ultimo = performance.now();
   const quadro = (agora) => {
     const dtQuadro = Math.min(0.1, Math.max(0, (agora - ultimo) / 1000));
     laco.passo(agora - ultimo);
-    if (!pausado) {
-      animar(dtQuadro);
-      rolarTexturas(dtQuadro);
-      atualizarCriaturas(dtQuadro);
-      atualizarChefe(dtQuadro);
-      atualizarParticulas(dtQuadro);
-      atualizarSombras();
-      atualizarAku(dtQuadro);
-      atualizarMecanismos();
-      atualizarCheckpoint(dtQuadro);
-      if (morriaAntes && !j.morrendo) aoReaparecer();
-      morriaAntes = !!j.morrendo;
-    }
+    if (!pausado) atualizarQuadro(dtQuadro);
     ultimo = agora;
     corpo.position.set(j.x, j.y + subidaY, j.z);
     // giro: com o clipe do original (COM_CRASH_SPIN, raiz gira em Y) o corpo so segue a guinada; sem ele, giro sintetico

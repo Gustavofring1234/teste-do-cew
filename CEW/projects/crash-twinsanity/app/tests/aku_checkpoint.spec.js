@@ -6,10 +6,8 @@ const girarAoLado = async (page, i) => {
   const lados = [[0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]];
   for (let k = 0; k < 24 && !(await caixas(page))[i].quebrada; k++) {
     const c = (await caixas(page))[i], [ox, oz] = lados[k % 4];
-    await page.evaluate(({ c, ox, oz }) => window.__CEW_TESTE.posicionar(c.x + ox, c.y + 0.05, c.z + oz), { c, ox, oz });
-    await page.waitForTimeout(350);
-    await page.keyboard.press('KeyX');
-    await page.waitForTimeout(400);
+    // tempo de JOGO pelo gancho avancar (a ~0,5-1 fps o laco anda so 5 passos por quadro: esperas de relogio nao bastam)
+    await page.evaluate(({ c, ox, oz }) => { const T = window.__CEW_TESTE; T.posicionar(c.x + ox, c.y + 0.05, c.z + oz); T.avancar(0.35); T.avancar(0.5, null, { girar: true }); }, { c, ox, oz });
   }
   expect((await caixas(page))[i].quebrada).toBe(true);
 };
@@ -61,7 +59,9 @@ test('checkpoint: abrir a caixa salva o checkpoint; ao reaparecer voltam as caix
   await girarAoLado(page, b);
   await page.evaluate(() => window.__CEW_TESTE.ferir('criatura'));
   await esperarEstado(page, (s) => s.jogador?.morrendo, 10_000);
-  await esperarEstado(page, (s) => !s.jogador?.morrendo, 20_000);
+  // a cena da morte dura alguns segundos de JOGO: avanca ate reaparecer (aoReaparecer restaura as caixas no mesmo passo)
+  await page.evaluate(() => window.__CEW_TESTE.avancar(15, '(e) => !e.jogador.morrendo'));
+  await esperarEstado(page, (s) => !s.jogador?.morrendo, 10_000);
   await page.waitForFunction((i) => !window.__CEW_TESTE.caixas()[i].quebrada, b, { timeout: 10_000 });
   expect((await caixas(page))[k].quebrada).toBe(true);   // a do checkpoint continua aberta
   const j = (await estado(page)).jogador;

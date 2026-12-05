@@ -65,7 +65,7 @@ test('musica: faixa do hub na praia, 77 invencivel (volta a 27), volume e mudo',
 test('musica: a luta contra o chefe da bossarea troca para a faixa 30', async ({ page }) => {
   test.setTimeout(420_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html?inicio=bossarea');
+  await abrir(page, '/jogo.html?fase=beach&inicio=bossarea');
   await page.locator('canvas').first().click({ position: { x: 5, y: 5 } });
   await esperarEstado(page, (s) => s.musica?.faixa === 27, 60_000);
   await page.evaluate(() => window.__CEW_TESTE.posicionar(38.4, 25.7, 74.8));   // arena (centro do piso + 6 m) com Aku Aku

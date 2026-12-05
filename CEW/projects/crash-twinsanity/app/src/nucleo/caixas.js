@@ -69,10 +69,12 @@ const sortear = ([a, b], rnd) => a + Math.floor(rnd() * (b - a + 1));
 // Checkpoint: as caixas quebradas depois do ultimo checkpoint voltam ao reaparecer; as de antes continuam quebradas.
 // quebrada guarda a ordem (c.ordem) e o checkpoint guarda a ordem do momento (PROVISORIO: regra dos Crash anteriores).
 let ordemQuebra = 0;
-export function marcarOrdem(ev) { for (const c of ev.quebrou) c.ordem = ++ordemQuebra; return ordemQuebra; }
+export function marcarOrdem(ev) { for (const c of ev.quebrou) c.ordem = ++ordemQuebra; for (const c of ev.detonou || []) c.ordemUso = ++ordemQuebra; return ordemQuebra; }
 export function restaurarDepoisDe(caixas, ordemCheckpoint) {
   const voltaram = [];
   for (const c of caixas) {
+    // detonador usado depois do checkpoint: volta a poder detonar (os nitros ligados voltam junto; sem isso o trecho travava)
+    if (c.usada && !c.quebrada && (c.ordemUso ?? 0) > ordemCheckpoint) { c.usada = false; c.ordemUso = undefined; voltaram.push(c); continue; }
     if (!c.quebrada || (c.ordem ?? 0) <= ordemCheckpoint) continue;
     Object.assign(c, { quebrada: false, contagem: null, bipesDados: 0, ordem: undefined, janela: null });
     voltaram.push(c);
