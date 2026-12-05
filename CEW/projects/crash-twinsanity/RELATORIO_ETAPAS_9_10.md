@@ -945,6 +945,7 @@ Camada opcional, NAO do jogo original, por cima do visual original (que segue o 
 - Sombra: shadow map real (PCFShadowMap; no three r187 o PCFSoft foi removido e o PCF ja e suave) de Crash, criaturas, caixas e cenario; qualidade desligado/baixa/media/alta (512/1024/2048) e alcance; padrao media, 40 m; sombras stencil originais escondidas opcionalmente.
 - Pos: so correcao de cor + vinheta (CSS); bloom nao implementado (custo em maquina fraca).
 - Desligar restaura materiais, flags cast/receive, shadowMap, filtro do canvas e remove as luzes. Teste: `tests/visual_proprio.spec.js` (passa).
+- 2026-12-05, correcao "luz e sombra nao carregam": (1) o servidor 5174 (`CEW_SEM_HMR=1` => `watch: null`) servia o jogo.js antigo, de antes do visual proprio, com o jogo.html novo: o botao nao fazia nada ate reiniciar o servidor; (2) com o modulo ativo o chao ficava escuro: as tiras do PS2 tem frente/verso arbitrarios e o three inverte a normal nas faces de verso (DoubleSide) - agora a normal do modelo vale dos dois lados; (3) a hemisferica 2,0 da cena somava com a nossa e estourava o ambiente, a sombra quase nao aparecia - ela e apagada enquanto ligado, novos padroes (v2; salvos antigos descartados), sol relativo a camera (sombra do Crash a vista), varredura de malhas novas por tempo; teste agora mede pixels (`amostrar`) e skins com sombra.
 
 ### Atualizacao — modelo do Cortex (e do Mecha-Bandicoot)
 - **Causa** de o Cortex (objeto 594) sair so com 2 pecas rigidas: o OGI 84 tem skin (byte 6 = 1), mas com modelos rigidos o id
