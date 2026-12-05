@@ -3,6 +3,7 @@
 export function criarSom() {
   let ctx = null, mestre = null, pausado = false;
   const buffers = new Map();
+  let busMusica = null, volMusica = 1, faixaAtual = null;
   const st = { tocados: 0, descartados: 0, erros: 0, ultimos: [], musica: null };
   const iniciar = () => {
     if (!ctx) {
@@ -13,9 +14,26 @@ export function criarSom() {
     }
     if (!pausado) ctx.resume?.();
   };
-  const liberar = () => { try { iniciar(); } catch { st.erros++; } window.removeEventListener('pointerdown', liberar); window.removeEventListener('keydown', liberar); };
+  const liberar = () => { try { iniciar(); aplicarMusica(); } catch { st.erros++; } window.removeEventListener('pointerdown', liberar); window.removeEventListener('keydown', liberar); };
   window.addEventListener('pointerdown', liberar);
   window.addEventListener('keydown', liberar);
+  // sobe a faixa pedida em st.alvo (se mudou): fade-out da atual, fade-in da nova
+  const aplicarMusica = () => {
+    const alvo = st.alvo;
+    if (!ctx || !alvo || st.musica === alvo.url) return;
+    st.musica = alvo.url;
+    if (!busMusica) { busMusica = ctx.createGain(); busMusica.gain.value = volMusica; busMusica.connect(mestre); }
+    const velha = faixaAtual;
+    carregar(alvo.url).then((b) => {
+      if (st.musica !== alvo.url) return;   // ja pediram outra enquanto decodificava
+      const f = ctx.createBufferSource(); f.buffer = b; f.loop = true;
+      const g = ctx.createGain(); const t = ctx.currentTime;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(alvo.volume, t + alvo.fade);
+      f.connect(g); g.connect(busMusica); f.start();
+      faixaAtual = { f, g };
+      if (velha) { velha.g.gain.cancelScheduledValues(t); velha.g.gain.setValueAtTime(velha.g.gain.value, t); velha.g.gain.linearRampToValueAtTime(0, t + alvo.fade); velha.f.stop(t + alvo.fade + 0.05); }
+    }).catch(() => { st.erros++; });
+  };
   const carregar = async (url) => {
     if (!buffers.has(url)) buffers.set(url, fetch(url).then((r) => r.arrayBuffer()).then((d) => ctx.decodeAudioData(d)));
     return buffers.get(url);
@@ -39,12 +57,13 @@ export function criarSom() {
       st.ultimos.push(url.replace(/^.*\//, '')); if (st.ultimos.length > 20) st.ultimos.shift();
       carregar(url).then((b) => fonte(b, { volume, variacao })).catch(() => { st.erros++; });
     },
-    // musica de fundo em laco (uma por vez)
-    musica(url, volume = 0.35) {
-      if (!ctx || st.musica === url) return;
-      st.musica = url;
-      carregar(url).then((b) => fonte(b, { volume, loop: true })).catch(() => { st.erros++; });
+    // musica de fundo em laco (uma por vez): troca suave (a anterior some em `fade` s enquanto a nova entra). Pedida antes do
+    // 1o gesto (sem audio), fica guardada e comeca ao liberar. volumeMusica(v) = controle do jogador (0..1), separado dos efeitos.
+    musica(url, { volume = 0.35, fade = 1.5 } = {}) {
+      st.alvo = { url, volume, fade };
+      if (ctx) aplicarMusica();
     },
+    volumeMusica(v) { volMusica = v; if (busMusica) busMusica.gain.value = v; },
     pausar(sim) {
       if (sim === pausado) return;
       pausado = sim;

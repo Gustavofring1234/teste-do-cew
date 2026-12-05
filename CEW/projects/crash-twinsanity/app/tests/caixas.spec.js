@@ -6,7 +6,7 @@ import { observar, abrir, esperarEstado, semCaixaEmCima } from './cew_helpers.js
 test('caixas: pular em cima quica e quebra, giro quebra, nitro explode', async ({ page }) => {
   test.setTimeout(120_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   const caixas = await page.evaluate(() => window.__CEW_TESTE.caixas());
   const livre = semCaixaEmCima(caixas);
   const basicas = caixas.map((c, i) => ({ ...c, i, livre: livre(c) })).filter((c) => c.tipo === 'basica' && c.livre);

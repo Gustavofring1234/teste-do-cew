@@ -12,6 +12,8 @@
 // PROVISORIO (sem evidencia ainda): raio da explosao 2,5 m, caixas como volumes de 1 m, alcance do giro 1,3 m,
 // explosao quebra as caixas vizinhas, giro no TNT explode na hora (o slot do TNT nao esta na praia).
 
+import { toqueDoJogador } from './jogador.js';
+
 export const TIPOS_CAIXA = Object.freeze({
   basica:      { giro: true,  pulo: true,  quique_m: 2.5, frutas: [1, 5], conta: true },
   surpresa:    { giro: true,  pulo: true,  quique_m: 2.5, frutas: [5, 10], conta: true },
@@ -20,8 +22,18 @@ export const TIPOS_CAIXA = Object.freeze({
   mola:        { giro: true,  pulo: false, quique_m: 5.0, conta: true },        // mola de madeira: pular quica sem quebrar
   mola_ferro:  { giro: false, pulo: false, quique_m: 5.0, conta: false },
   ferro:       { giro: false, pulo: false, conta: false },
-  reforcada:   { giro: false, pulo: false, conta: false },                      // so com golpe forte (nao implementado)
-  tnt:         { giro: 'explode', pulo: 'contagem', quique_m: 1.6, contagem_s: 3.0, conta: true },
+  // reforcada: so quebra com golpe forte (slot 7), deslize (slot 9) e explosao (slot 2): COM_REINFORCED_WOODEN_CRATE_BREAK (512 0xa5 = 5..10
+  // frutas); giro/pulo/cabecada = COM_GENERIC_CRATE_SQUASH (so a anim). Atualizacao 30.
+  reforcada:   { giro: false, pulo: false, golpe_forte: true, deslizar: true, explosao: true, frutas: [5, 10], conta: true },
+  // multipla (MULTIPLEHITCRATE): pular em cima quica 3,2 m (523 0x404ccccc) sem quebrar enquanto a janela de 10 s (cmd 518 [0, 10] do
+  // script DEFAULT) estiver aberta; giro/golpe forte/deslize/explosao quebram (slots 2, 6-10 = COM_MULTIPLE_HIT_CRATE_BREAK); passada a
+  // janela, o proximo pulo quebra (sub-script 1085). Frutas por quique e ao quebrar: PROVISORIO (cmd 513/31 nao decodificados).
+  multipla:    { giro: true, pulo: 'multiplo', golpe_forte: true, deslizar: true, explosao: true, quique_m: 3.2, frutas: [3, 6], frutas_quique: 1, janela_s: 10, conta: true },
+  // detonador (DETONATOR_CRATE): slots 2/5/9 = COM_DETONATOR_CRATE_DETONATE e 6 = SPUN (anim + DETONATE): giro, pulo em cima, deslize ou
+  // explosao detonam; manda a mensagem (cmd 65) ao objeto ligado pela instancia (rm2 ligacoes.instancias -> NITROCRATE), que explode
+  // (nitro: condicao 51 de mensagem, estado 5 = explode). So uma vez (o script termina no estado 1). Solida (COM_IRON_CRATE_LAND, slot 12).
+  detonador:   { giro: 'detona', pulo: 'detona', deslizar: 'detona', explosao: 'detona', conta: false, quique_m: 0 },
+  tnt:         { giro: 'explode', pulo: 'contagem', quique_m: 1.6, contagem_s: 3.0, conta: true, golpe_forte: 'explode' },
   nitro:       { toque: 'explode', conta: true },
   // checkpoint (COM_CHECKPOINT_CRATE_OPEN nos slots 1-10: qualquer toque abre; sem quique nem frutas): salva o checkpoint
   checkpoint:  { giro: true, pulo: true, checkpoint: true, conta: true },
@@ -37,7 +49,9 @@ export function tipoDaCaixa(nome = '') {
   const n = nome.toUpperCase();
   if (!/CRATE/.test(n)) return null;
   if (/CHECKPOINT/.test(n)) return 'checkpoint';
-  if (/LEVELCRATE|AMMO|DETONATOR|SWITCH/.test(n)) return null;   // tratados a parte ou nao implementados
+  if (/LEVELCRATE|AMMO|SWITCH/.test(n)) return null;   // tratados a parte ou nao implementados
+  if (/DETONATOR/.test(n)) return 'detonador';
+  if (/MULTIPLEHIT/.test(n)) return 'multipla';
   if (/NITRO/.test(n)) return 'nitro';
   if (/TNT/.test(n)) return 'tnt';
   if (/IRONSPRING/.test(n)) return 'mola_ferro';
@@ -60,7 +74,7 @@ export function restaurarDepoisDe(caixas, ordemCheckpoint) {
   const voltaram = [];
   for (const c of caixas) {
     if (!c.quebrada || (c.ordem ?? 0) <= ordemCheckpoint) continue;
-    Object.assign(c, { quebrada: false, contagem: null, bipesDados: 0, ordem: undefined });
+    Object.assign(c, { quebrada: false, contagem: null, bipesDados: 0, ordem: undefined, janela: null });
     voltaram.push(c);
   }
   return voltaram;
@@ -69,7 +83,7 @@ export function restaurarDepoisDe(caixas, ordemCheckpoint) {
 // caixas: [{ tipo, x, y (base), z, altura, quebrada, contagem }]; j: jogador do nucleo.
 // Retorna eventos: { quebrou: [...], pisou: [caixas pisadas], bipes: [caixas TNT que bipam], frutas, vidas, aku, quique: altura|null, explosoes: [{x,y,z}], ferir: bool }
 export function passoCaixas(caixas, j, dt, rnd = Math.random) {
-  const ev = { quebrou: [], pisou: [], bipes: [], frutas: 0, vidas: 0, aku: 0, quique: null, explosoes: [], ferir: false, checkpoint: null };
+  const ev = { quebrou: [], pisou: [], bipes: [], frutas: 0, vidas: 0, aku: 0, quique: null, explosoes: [], ferir: false, checkpoint: null, detonou: [], quiques: [] };
   const quebrar = (c) => {
     if (c.quebrada) return;
     c.quebrada = true;
@@ -86,9 +100,24 @@ export function passoCaixas(caixas, j, dt, rnd = Math.random) {
     ev.quebrou.push(c);
     ev.explosoes.push({ x: c.x, y: c.y, z: c.z });
   };
+  // detonador: manda a mensagem ao objeto ligado (c.liga = chaves das instancias; c.chave = a propria) - o nitro ligado explode
+  const detonar = (c) => {
+    if (c.usada) return;
+    c.usada = true;
+    ev.detonou.push(c);
+    for (const a of caixas) if (!a.quebrada && c.liga?.includes(a.chave)) { if (a.tipo === 'nitro') explodir(a); else quebrar(a); }
+  };
+  // reacao de um tipo a um toque: 'giro' | 'golpe_forte' | 'deslizar' (padrao do golpe forte/deslize = o que o giro faz)
+  const reagir = (c, t, toque) => {
+    const v = toque === 'giro' ? t.giro : toque === 'golpe_forte' ? (t.golpe_forte ?? (t.giro === true || t.giro === 'explode' ? t.giro : undefined)) : (t.deslizar ?? (t.giro === true ? true : undefined));
+    if (v === true) quebrar(c);
+    else if (v === 'explode') explodir(c);
+    else if (v === 'detona') detonar(c);
+  };
   for (const c of caixas) {
     if (c.quebrada) continue;
     const t = TIPOS_CAIXA[c.tipo];
+    if (c.janela != null) c.janela -= dt;
     if (c.contagem != null) {
       c.contagem -= dt;
       if (c.contagem <= 0) { explodir(c); continue; }
@@ -99,10 +128,22 @@ export function passoCaixas(caixas, j, dt, rnd = Math.random) {
     const dh = Math.hypot(j.x - c.x, j.z - c.z);
     const topo = c.y + c.altura;
     const sobreposto = j.y < topo + 0.1 && j.y + 1.1 > c.y;          // corpo do Crash na altura da caixa
+    // golpe forte (slot 7): em queda sobre a caixa ou no impacto (janela) a menos de 1,6 m
+    const tq = toqueDoJogador(j, c.x, c.y, c.z);
+    if (tq === 'golpe_forte') { reagir(c, t, tq); if (c.quebrada) continue; }
     // pular em cima: caindo, pes perto do topo, por cima da caixa
     if (dh < 0.7 && j.vy <= 0 && !j.noChao && j.y >= topo - 0.35 && j.y <= topo + 0.25) {
       if (t.toque === 'explode') { explodir(c); continue; }
+      if (j.mergulho) continue;   // golpe forte numa caixa que nao quebra: pousa no topo, sem quique
       ev.pisou.push(c);
+      if (t.pulo === 'multiplo') {
+        // janela de 10 s aberta no 1o pulo; dentro dela quica e da fruta, depois do fim o pulo quebra
+        if (c.janela == null) c.janela = t.janela_s;
+        if (c.janela > 0) { ev.quique = t.quique_m; ev.quiques.push(c); ev.frutas += t.frutas_quique; j.y = topo; }
+        else quebrar(c);
+        continue;
+      }
+      if (t.pulo === 'detona') { detonar(c); continue; }
       if (t.quique_m) { ev.quique = t.quique_m; j.y = topo; }
       if (t.pulo === true) quebrar(c);
       else if (t.pulo === 'contagem' && c.contagem == null) c.contagem = t.contagem_s;
@@ -113,7 +154,10 @@ export function passoCaixas(caixas, j, dt, rnd = Math.random) {
     if (j.giro > 0 && dh < 1.3) {
       if (t.giro === true) quebrar(c);
       else if (t.giro === 'explode') explodir(c);
+      else if (t.giro === 'detona') detonar(c);
+      continue;
     }
+    if (tq === 'deslizar') reagir(c, t, tq);   // deslize (slot 9)
   }
   // explosoes: ferem o Crash no raio e quebram/explodem as caixas vizinhas (em cadeia)
   for (let k = 0; k < ev.explosoes.length; k++) {
@@ -123,7 +167,8 @@ export function passoCaixas(caixas, j, dt, rnd = Math.random) {
       if (c.quebrada || Math.hypot(c.x - e.x, c.y - e.y, c.z - e.z) > RAIO_EXPLOSAO_M) continue;
       const t = TIPOS_CAIXA[c.tipo];
       if (t.toque === 'explode' || t.giro === 'explode') explodir(c);
-      else if (t.giro === true) quebrar(c);
+      else if (t.explosao === 'detona') detonar(c);
+      else if (t.giro === true || t.explosao === true) quebrar(c);
     }
   }
   return ev;

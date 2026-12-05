@@ -19,7 +19,7 @@ const girarAoLado = async (page, i) => {
 test('Aku Aku: caixa da a mascara, que segue o Crash e absorve um dano', async ({ page }) => {
   test.setTimeout(120_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   await page.locator('canvas').first().click({ position: { x: 5, y: 5 } });
   const cx = await caixas(page);
   const i = cx.findIndex((c) => c.tipo === 'aku' && semCaixaEmCima(cx)(c));
@@ -45,7 +45,7 @@ test('Aku Aku: caixa da a mascara, que segue o Crash e absorve um dano', async (
 test('checkpoint: abrir a caixa salva o checkpoint; ao reaparecer voltam as caixas quebradas depois', async ({ page }) => {
   test.setTimeout(150_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   await page.locator('canvas').first().click({ position: { x: 5, y: 5 } });
   const cx = await caixas(page);
   const k = cx.findIndex((c) => c.tipo === 'checkpoint');

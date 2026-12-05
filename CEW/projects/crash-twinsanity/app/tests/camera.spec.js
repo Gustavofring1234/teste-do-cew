@@ -6,7 +6,7 @@ import { observar, abrir, esperarEstado } from './cew_helpers.js';
 test('camera encurta perto da parede e nao fica atras da geometria', async ({ page }) => {
   test.setTimeout(120_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   const c0 = await page.evaluate(() => window.__CEW_TESTE.camera());
   // procura, em volta do spawn, um ponto de chao onde o raio da camera bate (parede/teto atras do Crash)
   const achado = await page.evaluate(() => {

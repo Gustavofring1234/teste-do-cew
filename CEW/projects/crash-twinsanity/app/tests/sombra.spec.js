@@ -7,7 +7,7 @@ import { observar, abrir, estado } from './cew_helpers.js';
 test('sombra do Crash nas juntas e personagens iluminados', async ({ page }) => {
   test.setTimeout(90_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   await page.waitForTimeout(800);
   const s = await page.evaluate(() => window.__CEW_TESTE.sombras());
   expect(s.crash.partes).toBe(17);

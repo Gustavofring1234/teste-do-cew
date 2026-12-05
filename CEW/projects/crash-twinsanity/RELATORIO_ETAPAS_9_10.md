@@ -825,3 +825,172 @@ ao cruzar a parede) e entrar na area do Totem troca de fase com tela de carregam
 - Testes: nucleo 28 (Aku e checkpoint); Playwright `aku_checkpoint.spec.js` (caixa de Aku -> mascara visivel seguindo o Crash e
   absorvendo um dano; abrir o checkpoint salva, toca a cena, e apos morrer a basica quebrada depois volta e o Crash reaparece na caixa).
 - Suite (--workers=1): 20 aprovados, 2 fixme, 1 falha em sons.spec (espera do som da quebra; nao investigada, interrompido a pedido do usuario).
+
+### Atualizacao — cutscenes (videos e transicoes do trecho praia -> bossarea)
+- **Modulo novo** `app/src/adaptadores/cutscenes.js` (carregado por `jogo.html`; no `jogo.js` so o gancho
+  `window.__CEW_JOGO = { definirPausa, pausado }`). Toca os WebM do manifesto em tela cheia, com botao "Pular (Espaco)" e teclas
+  Espaco/Enter/Esc/Z (as teclas nao chegam ao jogo; o original usa "Press (JUMP) to skip movie"), pausa o jogo e o som durante o
+  video e devolve ao estado anterior. Fluxo: Jogar -> abertura (H01_a) -> praia; luta com o Cortex comeca -> cartao de intro;
+  Cortex derrotado -> H01_f -> tela "CONTINUA..." (PROVISORIO; qualquer tecla recarrega).
+- **Evidencia dos videos**: o SLUS guarda 22 caminhos `FMV\...` (0x2f56c0..0x2f5820) na ordem TTIdent, H01_a, H01_f, B01_a, B01_b,
+  H02_a, H02_b, H02_ka, H03_f, H02_n, B04_a, H04_da, H04_db, Attract, Bonus1-4, Complete, Spyro, Vivendi (H = hub, B = chefe,
+  numero = mundo). Quadros extraidos dos WebM: **H01_a** (37 s) = praia, Crash e o robo do Cortex (abertura); **H01_f** (64 s) =
+  Cortex e Crash lado a lado na areia, os Gemeos Malvados aparecem e fogem pelo portal; **B01_a/B01_b** = Gemeos + Totem Tiki e
+  termina na torre do gelo (chefe do Totem, hubd - fora do trecho). Nao ha video do Mecha-Bandicoot/Cortex: a intro e vitoria
+  dele sao em motor (`act_CORTEX_TRAINING_CUTSCENE_ASSISTANT`, `E3/CLOTHES_CS`, camadas sub 8 nao ligadas). `act_GENERIC_FMV_PLAYER`
+  (objeto 905) existe so em hubd, airship, labint e schship e nao tem scripts exportados (codigo nativo): o gatilho/indice exato
+  nao foi decodificado.
+- **PROVISORIO**: H01_f como video da vitoria (so a posicao na ordem + conteudo apoiam); intro do chefe = cartao "CORTEX" com
+  barras de cinema por 3 s (sem video no original); "CONTINUA..."; abertura toca so na 1a vez de "Jogar" por carregamento da pagina.
+  TTIdent/Vivendi/Spyro/Attract (boot do jogo) nao ligados.
+- **API para o agente do chefe**: `window.__CEW_CENAS.vitoria()` (H01_f + "CONTINUA...", idempotente), `.introChefe()`,
+  `.tocar(nome)` (Promise 'fim' | 'pulado' | 'erro' | 'ocupado'; nomes em `.videos`), `.pular()`, `.tocando()`, `.fimDeTrecho()`,
+  `.historico`; evento `window` `cew:cena` (`detail: {nome, fase: 'inicio'|'fim', motivo}`); estado `__CEW_ESTADO.cena_ativa` e
+  `.ultima_cena`. Sem chamada manual o proprio modulo detecta `__CEW_ESTADO.chefe` (estado != 'espera' -> intro; `derrotado` ->
+  vitoria apos 4 s). Ajustes em `__CEW_CENAS.fluxo`.
+- **Automacao**: sob `navigator.webdriver` as cutscenes ficam DESLIGADAS (para nao travar os testes que apertam Enter em "Jogar");
+  `?cenas=1` liga, `?cenas=0` desliga.
+- Testes: `tests/cutscenes.spec.js` (abertura com pular e jogo despausado; fim natural/botao; intro do chefe + vitoria + CONTINUA;
+  desligado por padrao). Rodar com `CEW_DEV=1 CEW_PORTA=4183 npx playwright test tests/cutscenes.spec.js --workers=1`; o jogo leva
+  ~1 min para carregar com a maquina ocupada.
+- Nao feito: cenas no motor (camera scriptada/sub 8), tela de carregamento entre fases.
+
+### Atualizacao — mecanicas do hub (praia/pier/huba..hubd/highpath)
+- Ja implementado e testado (nucleo `mecanismos.js`, `coletaveis.js`, `caixas.js`, `jogador.js`): golpe forte (agachar no ar: paira
+  0,2 s, cai e o impacto vale como toque slot 7; quebra a caixa reforcada/multipla), deslize (slot 9), detonador -> nitro ligado
+  (`ligacoes.instancias`) -> tora que cai vira ponte (hubb), plataforma que sobe com o Crash (highpath), pendulo, planta piranha
+  com bola cuspida, gemas (6 cores)/cristal/vida/saude por nome do objeto, checkpoint com restauracao das caixas.
+- Revisao do trecho: nao ha portoes, portas ou interruptores com script nas fases beach, pier, huba..hubd, highpath e bossarea
+  (contagem de instancias); o unico bloqueio de passagem por mecanismo e a tora do hubb (detonador) e a plataforma da highpath.
+  `TRAINING_CAVE_BLOCKER` (hubb, objeto 833, [-83,8,-25]) nao tem scripts exportados e leva a caverna lateral: PROVISORIO, fica
+  como cenario solido, fora do caminho principal. `LEVELCRATE`/`GENERIC_FMV_PLAYER`/`BOSSTRIGGER` ficam com rota/chefe/cutscenes.
+- Pontos de reaparecimento = caixas CHECKPOINTCRATE (+ INVISIBLE_CHECKPOINT_CRATE na bossarea) e o inicio de cada fase (`CRASH`).
+- Testes: `tests/hub_node.mjs` 14 casos; `tests/hub.spec.js` 4 casos: com o carregamento corrigido (porta 4188, sem GPU) 3 passam; o "golpe forte (Shift no ar) quebra a caixa reforcada" estoura os 15 s de espera (a ~1 fps em WebGL por software; nao investigado, e da mecanica do hub).
+- Golpe forte que falhava (causa encontrada): **bug do jogo**: `jogo.js` passa o `controles.json` cru para `new Entrada`, e ele nao tem a acao `agachar`, entao Shift/C nunca faziam nada (o merge com o PADRAO so existia em `carregarControles`, que ninguem chama). Correcao: o construtor de `Entrada` junta `{...PADRAO, ...mapa.acoes}`. O teste tambem tinha erros: as reforcadas do huba vem empilhadas (reforcada, reforcada, surpresa) e ele mirava a de baixo, a 1 m da pilha; e o `press('KeyX')` rapido se perdia entre dois passos a ~1 fps (o giro nem acontecia). Agora o teste segura as teclas ate o contador mudar, escolhe a reforcada mais alta da pilha e repete o golpe ate quebra-la (passa em ~57 s).
+- Plataforma da highpath que estourava 5 s esperando 'subindo': **o teste e que falha, o jogo esta certo** (medido: a plataforma sobe assim que o Crash pousa). A ~0,5 fps cada quadro leva 2-3 s (um `evaluate` sozinho leva 3 s), e o laco fixo faz no maximo 5 passos de 1/60 s por quadro, entao cair 0,3 m e pousar levou ~8 s reais, e subir 4 m leva mais de 30 s. Correcao: as esperas viraram 60 s / 120 s e o limite do teste 300 s (passa em 2,2 min). O teste novo do percurso.spec ("plataforma da highpath leva o Crash para cima...") passa (1,0 min).
+
+### Atualizacao — chefe Cortex (bossarea)
+- Revisado `nucleo/chefe.js` (ondas de bombas 5/8, carga 1,25 s + tiro devolvido com o giro, laser/strafe, 3 fases, 4 golpes vencem,
+  arena = 28 pontos de voo; dados dos scripts act_CORTEX_TRAINING_MINIBOSS/BOMB/CHARGED_SHOT): ja estava completo e foi mantido.
+- Novo: **a morte do Crash reinicia a luta** (`reiniciarChefe`: golpes/fase/ataques zerados, volta a 'espera' e recomeca ao
+  re-entrar na arena; `estado.chefe.reinicios`); HUD mostra a barra de vida (quadrados) e a fase. Vitoria: `estado.chefe.derrotado`
+  dispara `__CEW_CENAS.vitoria()` (H01_f + CONTINUA...), intro pelo mesmo gancho (`?cenas=1` em automacao).
+- Testes: nucleo 36 (novo caso de reinicio); `tests/chefe.spec.js` 3 casos (4 golpes com giro no tiro = vitoria; bombas ferem e
+  voltam ao checkpoint; morrer reinicia). Os 2 primeiros passaram antes da mudanca; o 3o (reinicio) NAO foi confirmado no navegador
+  (maquina com load ~16, o mapa nao carregou a tempo); o reinicio esta coberto no teste de nucleo. A vitoria dispara a cena pelo
+  gancho ja testado em cutscenes.spec (derrotado -> vitoria).
+- PROVISORIO: o corpo do Cortex continua uma figura de primitivas (o objeto 594 so tem 2 pecas rigidas convertidas; a prancha 396 e
+  o modelo real), animacoes do Cortex/Mecha-Bandicoot (objeto 626) nao ligadas, tempos/raios/velocidades dos ataques, reinicio
+  (regra do original nao lida).
+- Confirmado no navegador (porta 4185): `tests/chefe.spec.js` 4/4 — o teste usava o centro da arena em coordenadas da praia (quebrou com a raiz em huba); agora le `estado.chefe.centro` e roda os lacos num so evaluate; novo caso com `?cenas=1`: intro ao comecar, 4 golpes -> vigia chama a vitoria (H01_f) -> CONTINUA...; morte reinicia (golpes/fase 0, 'espera').
+
+### Atualizacao — rota (praia -> hub -> bossarea)
+- Dados: ligacoes.json monta 10 pedacos a partir da praia (huba -70,0,42; hubb via huba; bossarea +41,+42,+72; highpath via bossarea;
+  hubc/hubd; pier via hubd a y 215; as barreiras tipo 27 perto das paredes de ligacao ficam abertas porque todos os vizinhos ja
+  estao montados). A bossarea nao e vizinha do hubb a pe: o caminho de subida e a highpath (plataformas moveis).
+- Busca a pe (`tests/percurso_node.mjs`, sem navegador, ~2 min): beach->huba e huba->hubb TEM caminho (5 pulos / 0); hubb->highpath
+  chega ao pe da highpath (46,31,249), a 23 m do CRASH dela, e para ai; highpath->bossarea sem caminho estatico. Causa provavel:
+  TRAINING_PATH_PLATFORM sao moveis (colisao estatica so no ponto de repouso). `CEW_TRECHOS="a>b,c>d"` escolhe os trechos.
+- `tests/percurso.spec.js` novo teste: rota por etapas (teleporte: beach, huba, hubb, pe da highpath, highpath, bossarea), cada uma pousa
+  no chao sem morrer, barreiras abertas > 0, chefe montado na chegada. Passa (35 s).
+- PROVISORIO: etapas highpath/bossarea por teleporte; o pier (hubd, y 215) esta fora da rota ate o chefe (so liga hubd/hubboat1).
+  Nao ha troca de fase/tela de carregamento: o mundo e montado inteiro de uma vez. Falta: mover as plataformas da highpath e testar
+  a subida real a pe.
+
+### Atualizacao — carregamento e desempenho
+- **Tela de carregamento** (`#telaCarga` em `jogo.html`, objeto `carga` em `jogo.js`): fundo Loading2.psm (o do titulo), barra e texto
+  ("Carregando a fase / o cenario / a colisao / objetos"), progresso monotonico (pedacos GLB 10-35%, colisao 37%, GLBs de objetos
+  45-90%); some antes do titulo. API para trocas de fase: `window.__CEW_CARGA.mostrar(texto)/.progresso(0..1, texto)/.esconder()`;
+  `__CEW_ESTADO.carga`. Erro de carga aparece na propria tela. (Hoje so ha uma fase carregada: a montagem da praia traz pier/hubs/bossarea
+  como pedacos, entao a tela cobre o carregamento inicial.)
+- **Medicao** (Chromium headless, `jogo.html` ate `__CEW_PRONTO`): 250 requisicoes, 86,5 MB sem compressao; o `asset_manifest.json` tem
+  23,5 MB e os `dados/scripts/*.json` ~35 MB (a maior parte da transferencia nao-GLB; o Codespace encaminha a porta sem comprimir). Fases
+  (maquina com load 16, 13 s): manifesto 0,8 s, GLBs do cenario 2,5 s, colisao 0,9 s, entidades/objetos 5 s, resto 1,5 s; CPU em GLTFLoader/GC/
+  compilacao de shaders; nao ha gargalo isolado na colisao.
+- **Correcoes**: (1) `vite.config.js` comprime os `.json` com gzip (manifesto 23,5 MB -> 2,7 MB; scripts da praia 4,1 MB -> 0,25 MB; vale
+  para dev e preview, **so apos reiniciar o servidor**; JS fica de fora porque o gzip dele quebrou o Vite); (2) `modeloDoObjeto` calcula o y
+  minimo do modelo uma vez por objeto (antes Box3 de skin por entidade). Medicao localhost, mesma carga: 6,9 s (5174, sem gzip) -> 6,4 s
+  (4188, gzip); o ganho real esta na rede do Codespace (~85 MB -> ~15 MB de JSON+manifesto... transferencia de texto -90%).
+- **Desempenho**: marco `desempenho.spec.js` passa (desktop e celular); sem GPU o quadro leva ~1 s (SwiftShader), 1488 chamadas de desenho e
+  142 mil triangulos na praia (desktop): FPS real nao medivel aqui; candidato futuro = fundir o cenario estatico (15 mil objetos) por material.
+- **Console**: sessao normal sem erros; so o aviso do Chromium "GPU stall due to ReadPixels" (renderizador por software, nao e do jogo).
+- **Subida da highpath (verificada no navegador)**: ha UMA plataforma (64,36,8,191,9) no fundo de um poco (piso y 24, borda y 38-42);
+  ao pisar ela sobe (4 m/s, 20 m, leva o Crash, hub.spec.js) ate y 56,8, e dali a busca acha caminho ate o CRASH da bossarea (2 pulos,
+  89 pontos) e ate o piso da arena (2 pulos). Novo gancho `__CEW_TESTE.plataformaEmCima()` (jogo.js) e teste "a plataforma da highpath
+  leva o Crash para cima..." em percurso.spec.js. Nao foi preciso corrigir mecanismos.js/rota.js. O que a busca NAO prova: a borda do
+  poco (72,42,189) -> plataforma (salto de ~6 m, queda de 5 m), 8,5 m do centro; o pe da highpath -> borda foi achado a pe.
+
+### Atualizacao — musica de fundo e ambiente
+- **Vinculo achado** (`conversores/tt/twinsanity_musica.py` -> `web/dados/musica.json`): cada pedaco .rm2 traz uma instancia `act_DJ`
+  (COM_DJ_DEFAULT, cmd 88) cujo inteiro 0 e o INDICE da faixa em `CRASH6/MUSIC.MH` (os OGG `NNN_musica` = indice NNN). Praia, pier,
+  hub (huba-hubd), highpath e bossarea = faixa **27**; caverna = 28; totem = 31. Chefe: cmd 88 de `COM_CORTEX_TRAINING_MINIBOSS_START`,
+  arg0 = 240 = (30 << 3) -> faixa **30**. O SLUS monta `Crash6\Music` + `%s.mb` (FUN_002ab160).
+- Codigo: `nucleo/musica.js` (pedaco do ponto, prioridade invencivel > chefe > pedaco), `adaptadores/musica.js` (troca por quadro,
+  teclas M mudo e -/+ volume guardado em localStorage), `som.js` (`musica()` em laco com fade de 1,6 s, barramento proprio
+  `volumeMusica`, separado dos efeitos; `pausar()` suspende o audio nas cutscenes/menus). `?musica=0` desliga; estado em `__CEW_ESTADO.musica`.
+- **PROVISORIO**: faixa 77 (28,7 s) na invencibilidade do Aku Aku (nenhum vinculo achado), fade de 1,6 s, volume 0,35, faixa 30
+  mantida durante toda a luta, pedaco sem DJ mantem a faixa atual. Como praia/pier/hub/bossarea usam a mesma faixa 27, a "troca de
+  fase" so soa na entrada do chefe (27 -> 30) e na invencibilidade.
+- Teste `tests/musica.spec.js` (logica, praia/invencivel/volume, chefe); gancho `__CEW_TESTE.encurtarInvencivel()`. Carregamento passa de
+  30 s com a maquina ocupada (spec usa prazo maior); uma porta com vite orfao serve `ERR_CONTENT_DECODING_FAILED` - mate-o antes.
+
+### Atualizacao — inicio em huba
+- O jogo ("Jogar") agora comeca em **huba.rm2** (Levels/Earth/Hub): `jogo.js` deriva `FASE`/`ID_CENA`/`CHUNK_RAIZ` de `?fase=` (padrao `huba`; `?fase=beach` volta a praia). A montagem de huba (`ligacoes.json`) traz os mesmos 10 pedacos (beach, hubb, highpath, bossarea...), so com outra origem: o Crash nasce no CRASH de huba (-78, 0, 114 no mundo de huba; guinada da cena), com checkpoint inicial = esse ponto. Tabelas de objetos/scripts/sons da raiz caem na praia onde faltam (ex.: MOBILEWUMPA 358). Musica/camera/zonas continuam por pedaco; a abertura H01_a segue ao "Jogar".
+- Testes que usam coordenadas do mundo da praia passam a abrir `?fase=beach` (camera, camera_yaw, caixas, colisao, criaturas, inimigos, morte, particulas, sombra, sons, aku_checkpoint, musica, rota/plataforma de percurso); novo teste em percurso.spec.js confere o inicio em huba.
+
+## Atualizacao — visual proprio (luz e sombra)
+
+Camada opcional, NAO do jogo original, por cima do visual original (que segue o padrao). Modulo `app/src/adaptadores/visual_proprio.js`; ganchos em `jogo.js` (criacao, `visual.atualizar()` antes do render, op `visual` dos menus, `userData.sombraOriginal` nas malhas da sombra stencil) e botao "Visual próprio" nos menus de titulo e pausa (`jogo.html`). Liga/desliga ao vivo, salvo em `localStorage` (`cew_visual_proprio`); `?visual=proprio` liga e `?visual=original` desliga.
+- Luz: sol (DirectionalLight: intensidade, cor, direcao/altura, segue o Crash) + hemisferica; "iluminacao por pixel" troca os MeshBasicMaterial (cenario e skins) por MeshLambertMaterial mantendo textura, cor de vertice, recorte e mistura (ceu e materiais aditivos ficam como estavam).
+- Sombra: shadow map real (PCFShadowMap; no three r187 o PCFSoft foi removido e o PCF ja e suave) de Crash, criaturas, caixas e cenario; qualidade desligado/baixa/media/alta (512/1024/2048) e alcance; padrao media, 40 m; sombras stencil originais escondidas opcionalmente.
+- Pos: so correcao de cor + vinheta (CSS); bloom nao implementado (custo em maquina fraca).
+- Desligar restaura materiais, flags cast/receive, shadowMap, filtro do canvas e remove as luzes. Teste: `tests/visual_proprio.spec.js` (passa).
+
+### Atualizacao — modelo do Cortex (e do Mecha-Bandicoot)
+- **Causa** de o Cortex (objeto 594) sair so com 2 pecas rigidas: o OGI 84 tem skin (byte 6 = 1), mas com modelos rigidos o id
+  da skin fica DESALINHADO (n bytes de indice de junta antes dos n ids: skin 0x90395822 no byte 9050). `twinsanity_objetos_modelos.py`
+  e `esqueletos_das_skins` (rm2_to_web) so faziam varredura alinhada: o vinculo nao tinha a skin e o GLB da skin saia sem
+  esqueleto/clipes. Mesmo problema no Mecha (626, OGI 465: skin 0xea5514b2 + 22 pecas rigidas). Agora os dois leem a skin pelo
+  cabecalho (`esqueleto.ids_skin_blend`), com a varredura como reserva - rm2_to_web v1.8. Afeta 439 OGIs em 110 .rm2.
+- **Regenerado so a bossarea**: as 12 skins do bossarea.rm2 (mesmo caminho_web; hash/tamanho/metadados no manifesto; backup do
+  manifesto no scratchpad) e `web/dados/objetos/bossarea.json` (24 objetos ganharam skin e/ou junta das pecas). Cortex: skin
+  50 juntas + rosto (blend skin 0xba6b109a, 39 submodelos/13 formas) + 24 clipes (19 do 594); Mecha: 26 juntas, 18 clipes.
+  As outras fases NAO foram reconvertidas (rodar o mesmo passo por .rm2 quando houver disco).
+- **Validacao** (estiramento de aresta p99 por clipe, metrica simetrica, que da 2,1x mediana no Crash): Cortex 1,55-2,6x
+  (mediana ~2,0, igual ao Crash), Mecha 1,1-1,4x.
+- **Jogo**: `modeloDoObjeto` prende cada peca rigida ao osso da sua junta quando o OGI tem skin (acompanha a animacao; sem skin
+  continua na pose de ligacao). Chefe: as primitivas sairam; Cortex animado pelo estado da luta com os DoAnim dos scripts
+  (INIT/SPUN 116 ocioso, JUMP_ON_HOVERBOARD 951 intro, LAUNCH_BOMB 952, LAUNCH_PROJECTILE 934 carga + 122 tiro, DAMAGED 357,
+  455 na derrota). Mecha: o bossarea.rm2 so tem a definicao (nenhuma instancia, nenhum script cria o 626) - PROVISORIO de pe
+  fora do anel de voo, de frente para o centro (`?mecha=0` esconde), clipes DEFAULT 601, ROCKETS 955, CHARGESHOT 1004/1005,
+  CHAINSAW 961, JUMP 676. `__CEW_TESTE.chefe()` traz `modelo_real`, `anim`, `mecha.anim`.
+- Teste novo `tests/chefe_modelo.spec.js` (aprovado na porta 4190).
+
+### Atualizacao 30 — trecho praia -> pier -> hub -> bossarea -> Cortex (revisao e consolidacao, 2026-12-05)
+Seis agentes (rota, chefe, mecanicas, musica, cutscenes, QA) trabalharam em paralelo e foram interrompidos; esta etapa revisou,
+testou e comitou o resultado. Obs.: outros agentes continuaram editando `jogo.js`/testes durante a revisao (e o padrao de `FASE`
+em `jogo.js` passou a ser `huba`; os testes antigos agora abrem `?fase=beach`).
+
+**Modulos novos** (so em `app/src`, gitignored -> `git add -f`):
+- `nucleo/chefe.js`: Cortex/Mecha-Bandicoot (miniboss da bossarea): 3 fases + 4o golpe vence, ondas de bombas (5/8), tiro carregado
+  devolvido com o giro, laser (zonas armadas), reinicio ao morrer. `nucleo/rota.js`: Dijkstra andar/cair/pular so para conferir o percurso.
+- `nucleo/navegacao.js`: grafo de posicoes para criaturas sem rota ligada. `nucleo/mecanismos.js`: plataforma de highpath, pendulo, tora que
+  cai, piranha. `nucleo/coletaveis.js`: gemas (6 cores), cristal, vida extra, saude. `caixas.js`/`jogador.js`: caixas reforcada, multipla,
+  detonador (liga ao nitro), golpe forte (Shift/C no ar) e deslize.
+- `nucleo/musica.js` + `adaptadores/musica.js`: faixa por pedaco (27 praia/pier/hub), 30 no chefe, 77 na invencibilidade (PROVISORIO), fade,
+  volume M/-/+. `adaptadores/cutscenes.js`: WebM H01_a (abertura), cartao do chefe, H01_f + "CONTINUA..." (ver secao cutscenes).
+  `adaptadores/visual_proprio.js`: visual alternativo opcional (sol + hemisferica, sombras PCF), desligado por padrao. `vite.config.js`: gzip dos JSON.
+
+**Testes (maquina com carga ~17 por varios agentes ao mesmo tempo)**: node `nucleo_node` 36 casos, `hub_node` 14 casos, `percurso_node`
+(busca sem navegador) acha caminho em beach->huba e huba->hubb, SEM caminho em hubb->highpath e highpath->bossarea (a busca e conservadora;
+o `percurso.spec` com teleporte para a plataforma de highpath passa). `vite build`: modulos transformam sem erro (o build completo copia
+~2 GB de `web/`, nao rodado por falta de disco). Playwright --workers=1 (timeouts de carga subidos: helpers 150 s, teste 240 s): 30 aprovados,
+15 falhas, 1 skip (persistencia, ja era fixme). As falhas observadas: especs de morte/aku/sons/inimigos/hub (timeouts de espera sob carga
+e testes reescritos no meio da rodada para `?fase=beach`), musica (usava `encurtarInvencivel`, incluido depois no gancho de teste),
+chefe/cutscenes (cartao `#cenaCartao` nao visivel; reinicio do chefe), sessao (143 quadros < 150 sob carga), `zz_sonda.spec.js` (arquivo
+temporario de outro agente, ja removido). Nao foram classificadas como bug de logica sem repeticao isolada; ver Atualizacao 31 se existir.
+
+**PROVISORIO**: tudo que nao tem evidencia de dados (alturas/velocidades dos mecanismos, golpe forte/deslize, janela da caixa multipla,
+faixa 77, H01_f como vitoria, cartao do chefe, gzip/visual proprio). **Falta para jogar de ponta a ponta**: ligar pier e as portas entre
+beach -> huba -> hubb (montagem unica ou troca de pedaco com carregamento), travessia hubb -> highpath -> bossarea (hoje so por teleporte
+`?inicio=`), cena de vitoria no motor (E3/CLOTHES_CS), tela de carregamento, e estabilizar a suite sob carga.

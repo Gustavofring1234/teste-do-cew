@@ -18,11 +18,11 @@ export function observar(page) {
 
 export async function abrir(page, url = '/') {
   await page.goto(url);
-  await page.waitForFunction(() => window.__CEW_PRONTO === true, null, { timeout: 30_000 });
+  await page.waitForFunction(() => window.__CEW_PRONTO === true, null, { timeout: 150_000 });
   // o jogo abre na tela de titulo: Enter escolhe "Jogar" (o visualizador nao tem titulo)
   if (await page.evaluate(() => window.__CEW_ESTADO?.tela) === 'titulo') {
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => window.__CEW_ESTADO?.tela === 'jogo', null, { timeout: 30_000 });
+    await page.waitForFunction(() => window.__CEW_ESTADO?.tela === 'jogo', null, { timeout: 150_000 });
   }
 }
 

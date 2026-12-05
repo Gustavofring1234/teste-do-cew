@@ -5,22 +5,48 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as clonarComEsqueleto } from 'three/addons/utils/SkeletonUtils.js';
 import { carregarManifesto, estado, pronto, Audio } from './manifesto.js';
 import { CORES } from './cena.js';
+import { criarPlataforma, criarPendulo, criarToraQueda, criarPiranha, passoMecanismos, passoBolas, mundoComMecanismos } from './nucleo/mecanismos.js';
+import { tipoDoColetavel, coletar } from './nucleo/coletaveis.js';
+import { construirGrafo, passeio } from './nucleo/navegacao.js';
 import { criarInterface } from './interface.js';
+import { criarVisualProprio } from './adaptadores/visual_proprio.js';
 import { criarLacoFixo } from './nucleo/laco.js';
-import { criarJogador, passoJogador, resumoJogador, ferirJogador, quicarJogador, faseMorte, darAku } from './nucleo/jogador.js';
+import { criarJogador, passoJogador, resumoJogador, ferirJogador, quicarJogador, faseMorte, darAku, toqueDoJogador } from './nucleo/jogador.js';
 import { passoCaixas, tipoDaCaixa, TIPOS_CAIXA, GRAVIDADE_QUIQUE, mundoComCaixas, marcarOrdem, restaurarDepoisDe } from './nucleo/caixas.js';
 import { criarMaquina, passoMaquina, movimentoAtivo, scriptFolha, caminhoDe, tocarSlot } from './nucleo/maquina.js';
 import { particulasDoScript, emitir, passoParticulas, corDe, indiceDoComando } from './nucleo/particulas.js';
+import { acharRota } from './nucleo/rota.js';
+import { criarChefe, passoChefe, golpeNoChefe, CHEFE, arenaDasPosicoes } from './nucleo/chefe.js';
 import { indexarSons, escolherSons, volumePorDistancia } from './nucleo/sons.js';
 import { criarSom } from './adaptadores/som.js';
+import { criarMusica } from './adaptadores/musica.js';
 import { Entrada } from './adaptadores/entrada.js';
 import { criarColisao } from './adaptadores/colisao.js';
 
-const ID_CENA = 'hub-beach';  // Levels/Earth/Hub/beach.rm2: primeira fase do jogo
-const FASE = 'beach';         // web/dados/objetos/beach.json
-const CHUNK_RAIZ = 'levels\\earth\\hub\\beach';  // raiz da montagem em dados/mapas/ligacoes.json
+const COLISAO_OBJETOS = new Set([620, 627, 184, 1067]);   // + plataformas: TRAINING_PATH_PLATFORM (highpath) e SEAPILLAR (hubc), na posicao da entidade
+const SEM_POSE_PARTES = typeof location !== 'undefined' && new URLSearchParams(location.search).get('pose_partes') === '0';   // ?pose_partes=0 desliga a montagem das partes rigidas
+const ORIGEM_PROPRIA = new Set([620, 625, 627, 638, 184, 1067, 188]);     // modelos da arena (bossarea): origem do modelo = ponto da entidade (sem 'base no chao')   // objetos da fase que colidem pelo modelo (arena do chefe)
+// O jogo comeca em huba.rm2 (Levels/Earth/Hub/huba); ?fase=beach (ou outro pedaco do Hub) escolhe outra raiz de montagem.
+const FASE = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('fase')) || 'huba';   // web/dados/objetos/<fase>.json
+const ID_CENA = 'hub-' + FASE;
+const CHUNK_RAIZ = 'levels\\earth\\hub\\' + FASE;  // raiz da montagem em dados/mapas/ligacoes.json
 const $ = (id) => document.getElementById(id);
 const status = (t) => { $('status').textContent = t; };
+// Tela de carregamento (#telaCarga em jogo.html): barra de progresso monotonica + texto. Tambem serve a troca de fase
+// (window.__CEW_CARGA.mostrar(texto) ... .progresso(0..1) ... .esconder()).
+const carga = {
+  el: null, max: 0,
+  mostrar(texto = 'Carregando…') { this.el ??= $('telaCarga'); this.max = 0; this.el?.classList.add('visivel'); this.progresso(0, texto); estado({ carga: { visivel: true, pct: 0 } }); },
+  progresso(f, texto) {
+    this.el ??= $('telaCarga'); if (!this.el) return;
+    this.max = Math.max(this.max, Math.min(1, f));
+    $('cargaBarra').style.width = (this.max * 100).toFixed(1) + '%';
+    if (texto) $('cargaTexto').textContent = texto;
+    $('cargaPct').textContent = Math.round(this.max * 100) + '%';
+  },
+  esconder() { this.el ??= $('telaCarga'); this.progresso(1); this.el?.classList.remove('visivel'); estado({ carga: { visivel: false, pct: 1 } }); },
+};
+window.__CEW_CARGA = carga;
 
 async function json(url) {
   const r = await fetch(url, { cache: 'no-cache' });
@@ -138,8 +164,11 @@ function semLuz(raiz) {
 }
 
 async function iniciar() {
-  estado({ tela: 'carregando', fase: 'beach' });
+  estado({ tela: 'carregando', fase: FASE });
+  carga.mostrar('Carregando…');
   const manifesto = await carregarManifesto();
+  carga.progresso(0.05, 'Carregando dados…');
+  { const f = manifesto.bruto.assets.find((a) => a.origem?.caminho?.endsWith('Language/Loading/Loading2.psm')); if (f) $('telaCarga').style.backgroundImage = `url("${manifesto.url(f)}")`; }
   const cfg = (await json('./dados/configuracoes.json')).valores;
   const controles = await json('./dados/controles.json');
   const ui = criarInterface({ manifesto, controles });
@@ -169,7 +198,7 @@ async function iniciar() {
 
   // A fase e um quebra-cabeca de pedacos (.sm2): o beach.sm2 e a raiz e os vizinhos entram com a matriz da
   // secao 5 (dados/mapas/ligacoes.json, conversores/tt/twinsanity_ligacoes_chunks.py). ?pecas=beach,huba filtra.
-  status('carregando a fase…');
+  status('carregando a fase…'); carga.progresso(0.1, 'Carregando a fase…');
   const ligacoes = await json('./dados/mapas/ligacoes.json');
   const montagem = ligacoes.montagens[CHUNK_RAIZ];
   const filtro = new URLSearchParams(location.search).get('pecas')?.split(',');
@@ -200,11 +229,13 @@ async function iniciar() {
   const fase = new THREE.Group();
   const malhas = [];
   const carregadas = [];
+  let pecasFeitas = 0;
   await Promise.all(pecas.map(async (p) => {
     const id = ligacoes.chunks[p.chunk]?.asset_id;
     if (!id) return;
     const asset = manifesto.get(id);
     const g = (await loaderFase.loadAsync(manifesto.url(asset))).scene;
+    carga.progresso(0.1 + 0.25 * ++pecasFeitas / pecas.length, 'Carregando o cenário…');
     semLuz(g);
     const peca = new THREE.Group();
     peca.name = p.chunk;
@@ -222,6 +253,8 @@ async function iniciar() {
   }));
   cena.add(fase);
   fase.updateMatrixWorld(true);
+  // cenario estatico (~15 mil objetos): as matrizes mundiais ja estao calculadas; nao percorrer a arvore a cada quadro
+  for (const pc of fase.children) pc.matrixWorldAutoUpdate = false;
   estado({ mapa: { raiz: CHUNK_RAIZ, pecas: carregadas.sort(), conflitos: montagem.conflitos.length } });
 
   // ceu (skydome do .sm2, graficos/8): malhas rigidas do proprio pedaco, sem luz, desenhadas antes de tudo e
@@ -247,6 +280,7 @@ async function iniciar() {
   // ------------------------------------------------------------ mundo para o nucleo (grade de triangulos de colisao)
   // A colisao e a malha propria do jogo (.rm2 secao 9, conversores/tt/twinsanity_colisao.py), nao o que se desenha:
   // plantas, folhas e enfeites nao colidem. Pedaco sem colisao convertida cai na malha visivel (avisa no estado).
+  carga.progresso(0.37, 'Montando a colisão…');
   const indiceColisao = (await json('./dados/colisao/indice.json')).pedacos;
   // tabela de superficies do jogo (Default.rm2): so colide com o Crash o tipo com o bit 0x40 (FUN_0024a028);
   // agua (12) e outros passam, barreira invisivel (27) bloqueia
@@ -325,7 +359,8 @@ async function iniciar() {
       cena.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, wireframe: true })));
     }
   }));
-  const mundo = criarColisao(new Float32Array(tris), { celula: 2 });
+  let mundo = criarColisao(new Float32Array(tris), { celula: 2 });
+  const trisObjetos = [];   // colisao de objetos solidos da fase (piso e altar da arena do chefe): malha do modelo no mundo
   // area mortal: os pes tocam (ou ja passaram um pouco de) um triangulo de superficie mortal
   const gradeCamera = criarColisao(new Float32Array(trisCamera), { celula: 2 });
   const gradePerigo = trisMortais.length ? criarColisao(new Float32Array(trisMortais), { celula: 2 }) : null;
@@ -339,16 +374,19 @@ async function iniciar() {
   // ------------------------------------------------------------ modelos dos objetos (dados/objetos/<pedaco>.json:
   // objeto -> OGI -> skin/modelo rigido, conversores/tt/twinsanity_objetos_modelos.py). Sem modelo: marcador.
   // Cada pedaco da montagem tem o proprio .rm2 com entidades nas coordenadas dele: entram com a matriz do pedaco.
-  status('carregando objetos…');
+  status('carregando objetos…'); carga.progresso(0.45, 'Carregando objetos…');
+  let glbTotal = 0, glbFeitos = 0;
   const cacheGlb = new Map();
   const loader = new GLTFLoader();
   const glb = (assetId) => {
     if (!cacheGlb.has(assetId)) {
-      cacheGlb.set(assetId, loader.loadAsync(manifesto.url(manifesto.get(assetId))).then((g) => { semLuz(g.scene); return g; }));
+      glbTotal++;
+      cacheGlb.set(assetId, loader.loadAsync(manifesto.url(manifesto.get(assetId))).then((g) => { semLuz(g.scene); carga.progresso(0.45 + 0.45 * ++glbFeitos / glbTotal, 'Carregando objetos…'); return g; }));
     }
     return cacheGlb.get(assetId);
   };
   // instancia os modelos de um objeto com a base (y minimo) no chao da entidade
+  const minYObjeto = new WeakMap();   // vinculo (objeto) -> y minimo do modelo
   async function modeloDoObjeto(vinculos, objetoId) {
     const v = vinculos[String(objetoId)];
     const ids = (v?.modelos || []).map((m) => m.asset_id).filter(Boolean);
@@ -356,22 +394,45 @@ async function iniciar() {
     const grupo = new THREE.Group();
     // SkeletonUtils.clone: skins com esqueleto (OGI) precisam de ossos proprios em cada copia
     const clipes = [];
-    for (const g of await Promise.all(ids.map(glb))) { grupo.add(clonarComEsqueleto(g.scene)); clipes.push(...g.animations); }
-    grupo.updateMatrixWorld(true);
-    grupo.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.update(); });  // caixa da skin usa as matrizes dos ossos
-    const caixa = new THREE.Box3().setFromObject(grupo);
+    // partes rigidas de personagens (tribo, galinha...): cada uma na pose de ligacao da sua junta (T2/Q2 do OGI; conversor v. Atualizacao 30)
+    const partes = (v?.modelos || []).filter((x) => x.asset_id);
+    // com skin no mesmo OGI (Cortex 594, Mecha 626...): a parte rigida vai como filha do osso da sua junta e acompanha a animacao
+    const gs = await Promise.all(ids.map(glb)), copias = gs.map((g) => clonarComEsqueleto(g.scene));
+    let ossos = null;
+    for (const c of copias) c.traverse((o) => { if (!ossos && o.isSkinnedMesh && o.skeleton) ossos = o.skeleton.bones; });
+    for (const [i, g] of gs.entries()) {
+      const c = copias[i], pt = partes[i];
+      if (ossos && pt?.tipo === 'rigido' && Number.isInteger(pt.junta) && ossos[pt.junta] && !SEM_POSE_PARTES) ossos[pt.junta].add(c);
+      else if (pt?.t && pt?.q && !SEM_POSE_PARTES) { const w = new THREE.Group(); w.position.set(...pt.t); w.quaternion.set(...pt.q); w.add(c); grupo.add(w); } else grupo.add(c);
+      clipes.push(...g.animations);
+    }
+    // y minimo do modelo (mesmo para toda copia do objeto): calcula uma vez (a caixa de skins percorre todos os vertices)
+    let minY = minYObjeto.get(v);
+    if (minY === undefined) {
+      grupo.updateMatrixWorld(true);
+      grupo.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.update(); });  // caixa da skin usa as matrizes dos ossos
+      minY = new THREE.Box3().setFromObject(grupo).min.y;
+      minYObjeto.set(v, minY);
+    }
     const pe = new THREE.Group();
-    grupo.position.y = -caixa.min.y;
+    grupo.position.y = ORIGEM_PROPRIA.has(objetoId) ? 0 : -minY;   // arena do chefe: a origem do modelo ja e o topo do piso/altar
     pe.add(grupo);
     pe.userData.clipes = clipes;
     return pe;
   }
 
-  const vinculosRaiz = (await json(`./dados/objetos/${FASE}.json`)).objetos;
+  // tabelas da raiz; o que a raiz nao traz (ex.: MOBILEWUMPA 358 fora de huba) cai nas da praia (a mais completa)
+  const comFallback = async (dir, campo) => {
+    const raizT = await json(`./dados/${dir}/${FASE}.json`).then((d) => d[campo]).catch(() => ({}));
+    if (FASE === 'beach') return raizT;
+    const praia = await json(`./dados/${dir}/beach.json`).then((d) => d[campo]).catch(() => ({}));
+    return { ...praia, ...raizT };
+  };
+  const vinculosRaiz = await comFallback('objetos', 'objetos');
   // sons (dados/sons/<pedaco>.json: id global -> OGG; scripts: DoSound por slot do objeto). Antes do 1o gesto nada toca.
   const som = criarSom();
-  const sonsFase = await json(`./dados/sons/${FASE}.json`).then((d) => d.sons).catch(() => ({}));
-  const scriptsFase = await json(`./dados/scripts/${FASE}.json`).then((d) => d.objetos).catch(() => ({}));
+  const sonsFase = await comFallback('sons', 'sons');
+  const scriptsFase = await comFallback('scripts', 'objetos');
   const tocarSons = (lista, tabela, escala = 1) => {
     for (const s of lista) { const t = tabela[String(s.id)]; if (t) som.tocar(t.arquivo, { volume: s.volume * escala, variacao: s.variacao }); }
   };
@@ -382,6 +443,7 @@ async function iniciar() {
   const checkpoints = [];   // posicoes ja no sistema da raiz
   const itens = [];
   const caixas = [];   // regras em nucleo/caixas.js (scripts do original)
+  const mecs = [], bolasMec = [], nosNav = [], objetosCena = [];   // objetosCena: registro (nome, modelo) para testes/depuracao   // mecanismos do percurso (nucleo/mecanismos.js, Atualizacao 30)
   const geoItem = new THREE.BoxGeometry(0.5, 0.5, 0.5);
   const geoMarca = new THREE.OctahedronGeometry(0.3);
   const resumoCenas = {};
@@ -511,15 +573,27 @@ async function iniciar() {
     const v = mv.tipo === 0x50 ? f[0] : f.length >= 3 ? f[1] : f[0];
     return Math.max(0, Math.min(12, v || 0));
   };
+  // grafo de navegacao (Atualizacao 30): criatura de chao SEM rota ligada passeia pelos nos (posicoes do rm2) alcancaveis perto de onde nasceu
+  const cacheNav = new Map();
+  const rotaNav = (c) => {
+    const k = `${Math.round(c.casa.x / 30)},${Math.round(c.casa.z / 30)},${Math.round(c.casa.y / 6)}`;
+    let g = cacheNav.get(k);
+    if (!g) { g = construirGrafo(nosNav.filter((n) => Math.hypot(n.x - c.casa.x, n.z - c.casa.z) < 75 && Math.abs(n.y - c.casa.y) < 20), mundo); cacheNav.set(k, g); }
+    return passeio(g, c.m.position, c.casa);
+  };
   const proximoPonto = (c, voa) => {
     if (c.pontos.length) return c.pontos[c.iPonto % c.pontos.length];
+    if (!voa && nosNav.length) {
+      if (!c.navPts?.length || c.iNav >= c.navPts.length) { c.navPts = rotaNav(c); c.iNav = 0; c.navRotas = (c.navRotas || 0) + 1; }
+      if (c.navPts.length) return c.navPts[c.iNav];
+    }
     if (!c.waypoint) {
       const a = Math.random() * Math.PI * 2, r = 1.5 + Math.random() * 2.5;
       c.waypoint = new THREE.Vector3(c.casa.x + Math.sin(a) * r, c.casa.y + (voa ? 1 + Math.random() * 2 : 0), c.casa.z + Math.cos(a) * r);
     }
     return c.waypoint;
   };
-  const avancarPonto = (c) => { if (c.pontos.length) c.iPonto = (c.iPonto + 1) % c.pontos.length; c.waypoint = null; };
+  const avancarPonto = (c) => { if (c.pontos.length) c.iPonto = (c.iPonto + 1) % c.pontos.length; else if (c.navPts?.length) c.iNav++; c.waypoint = null; };
   const alvoDoMovimento = (c, mv, voa) => {
     if ([248, 251].includes(mv.alvo) && c.alvoCrash) return { p: j, crash: true };
     if (mv.alvo === 246) return { p: c.casa, crash: false };
@@ -559,7 +633,7 @@ async function iniciar() {
       const bx = new THREE.Box3().setFromObject(raiz), r = Math.max(0.2, Math.min(1.2, Math.max(bx.max.x - bx.min.x, bx.max.z - bx.min.z) * 0.45));
       partes.push({ osso: null, raio: [r, r], mesh: new THREE.Mesh(geoSombra, matSombra(TEX_DISCO, op)) });
     }
-    for (const q of partes) { q.mesh.renderOrder = 5; q.mesh.frustumCulled = false; cena.add(q.mesh); }
+    for (const q of partes) { q.mesh.renderOrder = 5; q.mesh.frustumCulled = false; q.mesh.userData.sombraOriginal = true; cena.add(q.mesh); }
     const s = { raiz, partes, alcance, op };
     sombras.push(s);
     return s;
@@ -629,12 +703,12 @@ async function iniciar() {
     // toques do Crash -> script do SLOT do objeto (como nas caixas): 6 giro, 5 pular em cima
     const dh = Math.hypot(c.m.position.x - j.x, c.m.position.z - j.z), acima = j.y - c.m.position.y;
     if (!mq.retorno.length) {
-      let toque = null;
-      if (girando && d < cfg.raio_golpe_giro_m && Math.abs(acima) < 2) toque = 'giro';
-      else if (!j.noChao && j.vy < 0 && dh < 0.9 && acima > 0.2 && acima < 1.6) toque = 'pulo';
+      // toque do Crash (nucleo/jogador.js toqueDoJogador): 7 golpe forte, 9 deslize, 6 giro, 5 pulo em cima (slots do objeto)
+      const toque = toqueDoJogador(j, c.m.position.x, c.m.position.y, c.m.position.z, { raioGiro: cfg.raio_golpe_giro_m });
       if (toque) {
         c.toque = toque;
-        const n = tocarSlot(mq, toque === 'giro' ? 6 : 5);
+        const slot = { giro: 6, pulo: 5, golpe_forte: 7, deslizar: 9 }[toque];
+        const n = tocarSlot(mq, slot) || (toque === 'golpe_forte' || toque === 'deslizar' ? tocarSlot(mq, 6) : null);
         if (n) { c.golpes++; golpesCriaturas++; c.ultimoToque = n; tocarScript(c.sons, c.tabelaSons, new RegExp(`^${n}$`), d); }
         else c.toque = null;
       }
@@ -740,7 +814,10 @@ async function iniciar() {
       mortesPublicadas = mortesCriaturas; estado({ criaturas_reagindo: reagindo, golpes_criaturas: golpesCriaturas, criaturas_mortas: mortesCriaturas });
     }
   };
+  let atualizarChefe = () => {}, girosChefe = 0;
   let ultimoReagindo = -1, golpesCriaturas = 0, golpesPublicados = 0, mortesPublicadas = 0;
+  const spawnsPeca = {};
+  const dadosChefe = {};
   const pVec = new THREE.Vector3(), qPeca = new THREE.Quaternion(), qEnt = new THREE.Quaternion();
   await Promise.all(pecas.filter((p) => !p.chunk.endsWith('\\alwayson')).map(async (p) => {
     const raiz = p.chunk === CHUNK_RAIZ;
@@ -756,9 +833,14 @@ async function iniciar() {
     ]);
     const M = new THREE.Matrix4().fromArray(p.matriz);
     qPeca.setFromRotationMatrix(M);
+    for (const q of Object.values(rotasPeca.posicoes || {})) nosNav.push(new THREE.Vector3(...q).applyMatrix4(M));   // nos do grafo de navegacao (nucleo/navegacao.js)
     let instanciadas = 0, comModelo = 0;
     await Promise.all(dados.entidades.map(async (e) => {
-      if (e.tipo_original === 'CRASH' || e.categoria === 'jogador') return;   // o Crash nasce so na raiz
+      if (e.tipo_original === 'CRASH' && !spawnsPeca[nome]) {   // ?inicio=<pedaco>: o Crash nasce no CRASH do pedaco (no mundo da montagem)
+        const q = pVec.set(...e.posicao_m).applyMatrix4(M);
+        spawnsPeca[nome] = { x: q.x, y: q.y, z: q.z, guinada: THREE.MathUtils.degToRad(e.guinada_graus || 0) + Math.atan2(M.elements[8], M.elements[10]) };
+      }
+      if (e.tipo_original === 'CRASH' || e.categoria === 'jogador') return;   // o Crash nasce so na raiz (ou no ?inicio)
       if (['som', 'gatilho', 'camera', 'regiao', 'luz'].includes(e.categoria)) return;
       const pos = pVec.set(...e.posicao_m).applyMatrix4(M).clone();
       if (/CHECKPOINT/.test(e.tipo_original || '') && !/CRATE/.test(e.tipo_original || '')) checkpoints.push(pos);   // a caixa de checkpoint salva ao quebrar
@@ -781,29 +863,78 @@ async function iniciar() {
       } else {
         m = new THREE.Mesh(ehItem ? geoItem : geoMarca, new THREE.MeshBasicMaterial({ color: CORES[e.categoria] ?? 0xffffff }));
         m.position.set(pos.x, pos.y + (ehItem ? 0.25 : 0.4), pos.z);
+        if (/INVISIBLE|BOSSTRIGGER|LEVEL_CONTROLLER/.test(e.tipo_original || '')) m.visible = false;   // marcadores de gatilho: nao desenha
       }
       cena.add(m);
       instanciadas++;
+      const oid = e.propriedades?.objeto_id;
+      objetosCena.push({ nome: e.tipo_original, peca: nome, id: e.id_original, oid, m });
+      {   // mecanismos: plataforma (184), pendulo (188), tora que cai (187), planta piranha (306)
+        const inst = rotasPeca.instancias?.[e.id_original], at = { x: pos.x, y: pos.y, z: pos.z };
+        let q = null;
+        if (oid === 184 || oid === 188 || oid === 187 || oid === 306) {
+          m.updateMatrixWorld(true);
+          const bx = new THREE.Box3().setFromObject(m), guin = new THREE.Euler().setFromQuaternion(m.quaternion, 'YXZ').y;
+          if (oid === 184) q = criarPlataforma({ ...at, meiaX: (bx.max.x - bx.min.x) / 2, meiaZ: (bx.max.z - bx.min.z) / 2, subida: inst?.floats?.[3] > 0 ? inst.floats[3] : undefined });
+          else if (oid === 188) q = criarPendulo({ ...at, guinada: guin, fase: (Number(String(e.id_original).split(':')[1]) % 4) });
+          else if (oid === 187) q = criarToraQueda({ ...at, altura: Math.max(8, bx.max.y - at.y) });
+          else q = criarPiranha(at);
+          Object.assign(q, { m, qBase: m.quaternion.clone(), sons: indexarSons(scriptsPeca[String(oid)]), tabelaSons: sonsPeca });
+          mecs.push(q);
+        }
+      }
+      if (nome === 'bossarea') {
+        if (oid === 594) {   // act_CORTEX_TRAINING_MINIBOSS: corpo do chefe + posicoes da arena (rotas da instancia, no mundo)
+          const camadaB = String(e.camada || '').replace('camada_', '');
+          dadosChefe.corpo = m;
+          dadosChefe.posicoes = (e.propriedades?.ligacoes?.posicoes || []).map((id) => {
+            const q = rotasPeca.posicoes[`${camadaB}:${id}`];
+            return q ? { id, ...new THREE.Vector3(...q).applyMatrix4(M) } : null;
+          }).filter(Boolean);
+        } else if (oid === 396) { dadosChefe.prancha = m; dadosChefe.vinculos = vinculos; }                  // act_CORTEX_HOVERBOARD
+        else if (oid === 817) m.visible = false;                         // Cortex da cutscene (mesmo modelo): o chefe e o 594
+      }
+      if (m.isGroup && COLISAO_OBJETOS.has(e.propriedades?.objeto_id)) {   // piso (620) e altar (627) da arena: sem colisao no .rm2
+        m.updateMatrixWorld(true);
+        m.traverse((o) => {
+          if (!o.isMesh) return;
+          const g = o.geometry, pos = g.attributes.position, idx = g.index, cont = idx ? idx.count : pos.count, w = new THREE.Vector3();
+          for (let i = 0; i < cont; i++) { w.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(o.matrixWorld); trisObjetos.push(w.x, w.y, w.z); }
+        });
+      }
       const tipoCx = ehItem || /CHECKPOINTCRATE/.test(e.tipo_original || '') ? tipoDaCaixa(e.tipo_original || '') : null;   // a caixa de checkpoint vem como 'spawn'
       if (tipoCx) {
         m.updateMatrixWorld(true);
         const bx = new THREE.Box3().setFromObject(m);
         criarSombra(m, scriptsPeca[String(e.propriedades?.objeto_id)]?.sombra);
         caixas.push({ tipo: tipoCx, m, x: m.position.x, y: bx.min.y, z: m.position.z, altura: Math.max(0.3, Math.min(2, bx.max.y - bx.min.y)), largura: Math.max(bx.max.x - bx.min.x, bx.max.z - bx.min.z), quebrada: false, contagem: null,
+          chave: `${nome}:${e.id_original}`, liga: (e.propriedades?.ligacoes?.instancias || []).map((i) => `${nome}:${String(e.camada || '').replace('camada_', '')}:${i}`),
           sons: indexarSons(scriptsPeca[String(e.propriedades?.objeto_id)]), tabelaSons: sonsPeca, scripts: scriptsPeca[String(e.propriedades?.objeto_id)] });
       } else if (ehItem && !/CHECKPOINT|LEVELCRATE/i.test(e.tipo_original || '')) {
-        itens.push({ e, m, pego: false, gira: /WUMPA/i.test(e.tipo_original || ''), tipo: /WUMPA/i.test(e.tipo_original || '') ? 'fruta' : 'outro' });
+        {
+          const col = tipoDoColetavel(e.tipo_original || '');
+          itens.push({ e, m, pego: false, gira: /WUMPA|GEM|CRYSTAL|EXTRALIFE|HEALTH/i.test(e.tipo_original || ''), tipo: col?.tipo ?? 'outro', cor: col?.cor,
+            sons: indexarSons(scriptsPeca[String(oid)]), tabelaSons: sonsPeca });
+        }
       }
     }));
     resumoCenas[dados.id_cena] = { entidades: dados.entidades.length, instanciadas, placeholders: instanciadas - comModelo, com_modelo: comModelo,
       por_categoria: dados.estatisticas?.por_categoria || {} };
   }));
+  if (trisObjetos.length) {   // refaz a colisao com os objetos solidos (a grade de perigo e a camera seguem as do .rm2)
+    const perigo = mundo.perigo;
+    mundo = criarColisao(new Float32Array([...tris, ...trisObjetos]), { celula: 2 });
+    if (perigo) mundo.perigo = perigo;
+  }
   estado({ cenas: resumoCenas, criaturas_animadas: criaturasAnimadas, materiais: { ...resumoMateriais, tabela: MATERIAIS.size } });
   const instanciadas = Object.values(resumoCenas).reduce((t, c) => t + c.instanciadas, 0);
 
   // ------------------------------------------------------------ jogador
-  const [sx, sy, sz] = spawnCrash.posicao_m;
-  const guinada0 = THREE.MathUtils.degToRad(spawnCrash.guinada_graus || 0);
+  let [sx, sy, sz] = spawnCrash.posicao_m;
+  let guinada0 = THREE.MathUtils.degToRad(spawnCrash.guinada_graus || 0);
+  const inicio = new URLSearchParams(location.search).get('inicio');   // ?inicio=bossarea: comeca no CRASH daquele pedaco
+  if (inicio && spawnsPeca[inicio]) ({ x: sx, y: sy, z: sz, guinada: guinada0 } = spawnsPeca[inicio]);
+  estado({ inicio: inicio && spawnsPeca[inicio] ? inicio : null, inicios: Object.keys(spawnsPeca).sort() });
   const j = criarJogador({ x: sx, y: sy + 0.5, z: sz, guinada: guinada0 }, cfg);
   const corpo = new THREE.Group();
   const capsula = new THREE.Mesh(new THREE.CapsuleGeometry(cfg.raio_jogador_m, cfg.altura_jogador_m - 2 * cfg.raio_jogador_m, 6, 12),
@@ -946,7 +1077,7 @@ async function iniciar() {
   // Convencao do yaw da zona (conferida nos dados, Atualizacao 20): na sequencia de zonas do caminho da praia (6 -> 5 -> 9 -> 7 -> 8) o
   // yaw da zona = direcao do percurso + 180 graus, ou seja, e a direcao do ALVO para a CAMERA; o jogo usa yaw = direcao em que a
   // camera olha, entao yaw_jogo = yaw_zona + 180. `?cam_yaw_ajuste=graus` soma um ajuste extra (conferencia).
-  const YAW_AJUSTE = THREE.MathUtils.degToRad(180 + (Number(new URLSearchParams(location.search).get('cam_yaw_ajuste')) || 0));
+  const YAW_AJUSTE = THREE.MathUtils.degToRad(Number(new URLSearchParams(location.search).get('cam_yaw_ajuste')) || 0);   // Atualizacao 30: yaw da zona = direcao em que a camera OLHA (camera atras do Crash); antes +180 (?cam_yaw_ajuste=180 volta ao antigo)
   const CAM_PADRAO = { distancia_m: cfg.camera_distancia_m ?? 10, pitch_graus: cfg.camera_pitch_graus ?? 30 };
   const zonas = [];
   await Promise.all(pecas.map(async (p) => {
@@ -1030,7 +1161,19 @@ async function iniciar() {
     const m = new THREE.Mesh(geoExplosao, new THREE.MeshBasicMaterial({ color: 0xffa020, transparent: true, opacity: 0.8, depthWrite: false }));
     m.position.set(e.x, e.y + 0.5, e.z); cena.add(m); explosoesAtivas.push({ m, t: 0 });
   };
+  // musica de fundo (nucleo/musica.js + adaptadores/musica.js): faixa pelo pedaco do mapa onde o Crash esta, chefe e invencibilidade
+  let musicaJogo = { atualizar() {}, resumo: () => null };
+  const dadosMusica = new URLSearchParams(location.search).get('musica') === '0' ? null : await json('./dados/musica.json').catch(() => null);
+  if (dadosMusica) {
+    const caixasPecas = fase.children.filter((pc) => !pc.name.endsWith('\\alwayson')).map((pc) => {
+      const b = new THREE.Box3().setFromObject(pc); return { nome: pc.name.split('\\').pop(), min: b.min.toArray(), max: b.max.toArray() };
+    });
+    musicaJogo = criarMusica({ som, dados: dadosMusica, caixas: caixasPecas });
+  }
   let pausado = false;
+  window.__CEW_JOGO = { definirPausa: (v) => { pausado = !!v; }, get pausado() { return pausado; } };   // gancho das cutscenes (adaptadores/cutscenes.js)
+  const visual = criarVisualProprio({ renderer, cena, camera, alvo: (v) => v.set(j.x, j.y, j.z) });   // visual proprio (luz/sombra), desligado por padrao
+  window.__CEW_VISUAL = visual;
   const params = new URLSearchParams(location.search);
   const comecar = () => { ui.fechar(); pausado = false; ui.cartao(); ui.esconderAviso(); };
   const opcao = (op) => {
@@ -1040,6 +1183,7 @@ async function iniciar() {
       Object.assign(j, { x: c.x, y: c.y, z: c.z, guinada: c.guinada, vx: 0, vy: 0, vz: 0, noChao: false });
       ui.fechar(); pausado = false;
     } else if (op === 'sair') { pausado = true; ui.abrir('telaTitulo', opcao); }
+    else if (op === 'visual') { const tela = ui.tela; ui.fechar(); visual.abrirPainel(() => ui.abrir(tela, opcao)); }
     else if (op === 'visualizador') location.href = './index.html';
   };
   if (params.has('direto')) ui.cartao(); else { pausado = true; ui.abrir('telaTitulo', opcao); }
@@ -1107,8 +1251,32 @@ async function iniciar() {
     if (nivel >= 2 && aku.faisca <= 0) { aku.faisca = inv ? 0.08 : 0.3; soltarParticulas(9, { x: aku.pos.x, y: aku.pos.y - 0.5, z: aku.pos.z }); }
   };
 
-  let entradaTeste = null;
-  const mundoJogador = new URLSearchParams(location.search).get('caixas_solidas') === '0' ? mundo : mundoComCaixas(mundo, caixas);
+  // eventos dos mecanismos -> sons dos scripts do objeto e particulas (PROVISORIO: nomes de script por evento)
+  const geoBola = new THREE.SphereGeometry(0.3, 10, 8), matBola = new THREE.MeshBasicMaterial({ color: 0x66dd33 });
+  const malhasBola = [];
+  const eventosMec = { plataforma_sobe: 0, plataforma_chegou: 0, pendulo_bate: 0, tora_cai: 0, tora_caiu: 0, piranha_morre: 0, piranha_morde: 0, piranha_cospe: 0 };
+  const aoEventoMecanismo = (x) => {
+    eventosMec[x.tipo]++;
+    const q = x.m;
+    if (x.tipo === 'plataforma_sobe') tocarScript(q.sons, q.tabelaSons, /GENERIC_PLATFORM_RISE/);
+    else if (x.tipo === 'pendulo_bate') tocarScript(q.sons, q.tabelaSons, /_IMPACT$/);
+    else if (x.tipo === 'tora_cai') tocarScript(q.sons, q.tabelaSons, /_DAMAGED$/);
+    else if (x.tipo === 'piranha_morre') { tocarScript(q.sons, q.tabelaSons, /_DAMAGED$/); soltarParticulas(1, { x: q.x, y: q.y + 0.4, z: q.z }); q.m.visible = false; }
+    else if (x.tipo === 'piranha_cospe') bolasMec.push(x.bola);
+  };
+  const eixoY = new THREE.Vector3(0, 1, 0), eixoX = new THREE.Vector3(1, 0, 0), qTmp = new THREE.Quaternion(), eixoTmp = new THREE.Vector3();
+  const atualizarMecanismos = () => {
+    for (const q of mecs) {
+      if (q.tipo === 'plataforma') q.m.position.y = q.y;
+      else if (q.tipo === 'pendulo') q.m.quaternion.copy(q.qBase).multiply(qTmp.setFromAxisAngle(eixoX, q.ang));
+      else if (q.tipo === 'tora_queda' && q.ang > 0) q.m.quaternion.copy(qTmp.setFromAxisAngle(eixoTmp.set(q.dz, 0, -q.dx), q.ang)).multiply(q.qBase);
+    }
+    while (malhasBola.length < bolasMec.length) { const b = new THREE.Mesh(geoBola, matBola); cena.add(b); malhasBola.push(b); }
+    malhasBola.forEach((b, i) => { b.visible = i < bolasMec.length; if (b.visible) b.position.set(bolasMec[i].x, bolasMec[i].y, bolasMec[i].z); });
+  };
+  let entradaTeste = null, detonacoes = 0;
+  const coletaveisPegos = {};
+  const mundoJogador = mundoComMecanismos(new URLSearchParams(location.search).get('caixas_solidas') === '0' ? mundo : mundoComCaixas(mundo, caixas), mecs);
   const laco = criarLacoFixo(cfg.laco_hz, (dt) => {
     const a = entrada.atualizar();
     if (ui.tela) return;   // titulo/pausa/controles: o menu tem o teclado
@@ -1129,6 +1297,7 @@ async function iniciar() {
     for (const c of ev.bipes) tocarScript(c.sons, c.tabelaSons, /_COUNTDOWN$/);
     marcarOrdem(ev);
     for (const c of ev.quebrou) tocarScript(c.sons, c.tabelaSons, c.tipo === 'checkpoint' ? 'COM_CHECKPOINT_CRATE_OPEN' : c.tipo === 'tnt' || c.tipo === 'nitro' ? /_EXPLODE$/ : /_CRATE_BREAK$/);
+    for (const c of ev.detonou) { tocarScript(c.sons, c.tabelaSons, /_DETONATE$/); c.m.scale.y = 0.7; detonacoes++; }   // detonador: som e caixa "apertada" (PROVISORIO: so a escala)
     if (ev.checkpoint) salvarCheckpoint(ev.checkpoint);
     for (const c of ev.quebrou) {
       const pc = { x: c.x, y: c.y, z: c.z };
@@ -1143,13 +1312,18 @@ async function iniciar() {
     if (ev.aku && darAku(j, ev.aku)) akuPegou();
     if (ev.quique) quicarJogador(j, ev.quique, GRAVIDADE_QUIQUE);
     for (const e of ev.explosoes) mostrarExplosao(e);
+    // mecanismos do percurso: plataforma que sobe, pendulo, tora que cai com a explosao, planta piranha e bolas cuspidas
+    const rm = passoMecanismos(mecs, j, dt, ev);
+    for (const x of rm.eventos) aoEventoMecanismo(x);
+    if (rm.ferir) ferirJogador(j, 'criatura');
+    if (passoBolas(bolasMec, j, dt).ferir) ferirJogador(j, 'criatura');
     if (ev.ferir) ferirJogador(j, 'explosao');
     explosoesAtivas = explosoesAtivas.filter((x) => { x.t += dt; x.m.scale.setScalar(0.5 + x.t * 8); x.m.material.opacity = Math.max(0, 0.8 - x.t * 2); if (x.t > 0.4) { cena.remove(x.m); return false; } return true; });
     // TNT em contagem pisca (3, 2, 1)
     for (const c of caixas) if (c.contagem != null && !c.quebrada) c.m.visible = Math.floor(c.contagem * (c.contagem < 1 ? 8 : 4)) % 2 === 0;
     explosoesTotal += ev.explosoes.length;
     const mov = entradaTeste || { x: mx / n * Math.min(1, Math.hypot(ix, iz)), z: mz / n * Math.min(1, Math.hypot(ix, iz)) };   // entradaTeste: gancho de teste (direcao no mundo)
-    passoJogador(j, { x: mov.x, z: mov.z, pular: entrada.apertou('pular'), girar: entrada.apertou('acao') }, dt, mundoJogador);
+    passoJogador(j, { x: mov.x, z: mov.z, pular: entrada.apertou('pular'), girar: entrada.apertou('acao'), agachar: entrada.apertou('agachar') }, dt, mundoJogador);
     // sons do Crash (DoSound dos scripts COM_GENERIC_CHARACTER_*_JUMP, DOUBLE_JUMP, COM_CRASH_SPIN): um por evento do nucleo
     if (j.pulos > svCrash.pulos) {
       somCrash(j.tipoPulo === 'duplo' ? 'COM_GENERIC_CHARACTER_DOUBLE_JUMP'
@@ -1172,17 +1346,187 @@ async function iniciar() {
       const p = it.m.position;
       if (Math.hypot(j.x - p.x, j.z - p.z) < 0.8 && Math.abs(j.y + 0.5 - p.y) < 1.2) {
         it.pego = true; it.m.visible = false; pontos++;
-        if (it.tipo === 'fruta') { somarFrutas(1); soltarParticulas(5, { x: p.x, y: p.y - 0.5, z: p.z }); }   // WUMPA_PICKUP (a fruta da fase nao tem script: PROVISORIO)
+        if (it.tipo === 'fruta') { somarFrutas(1); soltarParticulas(5, { x: p.x, y: p.y - 0.5, z: p.z }); }
+        else { const rx = coletar(placar, it); if (rx) tocarScript(it.sons, it.tabelaSons, rx); coletaveisPegos[it.tipo] = (coletaveisPegos[it.tipo] || 0) + 1; }   // gema/cristal/vida/saude (nucleo/coletaveis.js)   // WUMPA_PICKUP (a fruta da fase nao tem script: PROVISORIO)
       }
     }
   });
 
+
+  // ------------------------------------------------------------ chefe da bossarea (nucleo/chefe.js; ataques dos scripts, tempos PROVISORIOS)
+  let chefe = null, chefeCena = null;
+  const hudChefe = document.createElement('div');
+  Object.assign(hudChefe.style, { position: 'fixed', left: '50%', top: '14px', transform: 'translateX(-50%)', font: 'bold 18px sans-serif', color: '#fff', textShadow: '2px 2px 0 #000',
+    display: 'none', pointerEvents: 'none', textAlign: 'center', letterSpacing: '2px' });
+  document.body.appendChild(hudChefe);
+  const faixaChefe = document.createElement('div');
+  Object.assign(faixaChefe.style, { position: 'fixed', left: '50%', top: '38%', transform: 'translateX(-50%)', font: 'bold 54px sans-serif', color: '#ffe36b',
+    textShadow: '0 0 10px #000, 3px 3px 0 #000', letterSpacing: '6px', pointerEvents: 'none', opacity: '0', transition: 'opacity .4s', textAlign: 'center' });
+  document.body.appendChild(faixaChefe);
+  if (dadosChefe.corpo && dadosChefe.posicoes?.length && new URLSearchParams(location.search).get('chefe') !== '0') {
+    const por = (id) => dadosChefe.posicoes.find((q) => q.id === id);
+    const centro = por(9) || dadosChefe.posicoes[0];         // ponto 9 = meio do piso da arena
+    const piso = (por(10) || centro).y;                      // pontos 10-17 = anel do piso
+    const anel = arenaDasPosicoes({ x: centro.x, y: piso, z: centro.z }, dadosChefe.posicoes);
+    if (anel.length >= 8) {
+      chefe = criarChefe({ centro: { x: centro.x, y: piso, z: centro.z }, anel, piso });
+      const corpo = dadosChefe.corpo;
+      // Cortex = modelo real do objeto 594 (OGI 84: skin 0x90395822 com 50 juntas + rosto + 2 pecas rigidas nas juntas 12/13;
+      // conversor v1.8, "Atualizacao — modelo do Cortex"). Clipes pelos DoAnim dos scripts do objeto: INIT/SPUN 116 = ocioso,
+      // JUMP_ON_HOVERBOARD 951 (intro), LAUNCH_BOMB 952, LAUNCH_PROJECTILE 934 (carga) + 122 (tiro), DAMAGED 357/455.
+      const animChefe = (m, mapa) => {
+        const clipe = (id) => m?.userData.clipes?.find((k) => k.name === `anim_${id}`);
+        if (!m || !clipe(mapa.ocio)) return null;
+        const mixer = new THREE.AnimationMixer(m);
+        let atual = null, nomeAtual = null;
+        return {
+          mixer,
+          tocar(chave, { uma = false } = {}) {
+            if (nomeAtual === chave) return;
+            const c = clipe(mapa[chave]) || clipe(mapa.ocio), a = mixer.clipAction(c);
+            a.reset(); a.setLoop(uma ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = uma;
+            if (atual && atual !== a) a.crossFadeFrom(atual, 0.2, false);
+            a.play(); atual = a; nomeAtual = chave;
+          },
+          get nome() { return nomeAtual; },
+          get clipe() { return atual?.getClip().name ?? null; },
+        };
+      };
+      const ANIM_CORTEX = { ocio: 116, intro: 951, bombas: 952, carga: 934, tiro: 122, strafe: 934, dano: 357, derrota: 455 };
+      const animCortex = animChefe(corpo, ANIM_CORTEX);
+      if (animCortex) animCortex.tocar('ocio');
+      // Mecha-Bandicoot (objeto 626, OGI 465: skin 0xea5514b2 de 26 juntas + 22 pecas rigidas presas as juntas). Sem instancia no
+      // bossarea.rm2 (so a definicao): PROVISORIO, fica de pe fora do anel de voo, de frente para o centro, animado pelo estado da luta
+      // (DEFAULT 601 ocioso, ROCKETS 955 nas bombas, CHARGESHOT 1004 na carga, CHAINSAW 961 no laser, JUMP 676 no golpe).
+      const ANIM_MECHA = { ocio: 601, bombas: 955, carga: 1004, tiro: 1005, strafe: 961, dano: 676, derrota: 617, intro: 617 };
+      let mecha = null, animMecha = null;
+      if (dadosChefe.vinculos && new URLSearchParams(location.search).get('mecha') !== '0') {
+        modeloDoObjeto(dadosChefe.vinculos, 626).then((mm) => {
+          if (!mm) return;
+          const dx = anel[0].x - centro.x, dz = anel[0].z - centro.z, d = Math.hypot(dx, dz) || 1, r = d + 9;
+          mm.position.set(centro.x - dx / d * r, piso, centro.z - dz / d * r);
+          mm.rotation.y = Math.atan2(centro.x - mm.position.x, centro.z - mm.position.z);
+          cena.add(mm); mecha = mm;
+          animMecha = animChefe(mm, ANIM_MECHA);
+          if (animMecha) animMecha.tocar('ocio');
+        }).catch(() => {});
+      }
+      const chaveAnim = () => {
+        if (chefe.estado === 'derrotado') return 'derrota';
+        if (chefe.estado === 'dano') return 'dano';
+        if (chefe.estado === 'intro') return 'intro';
+        if (chefe.estado === 'ataque' && chefe.ataque) return chefe.tiro && chefe.ataque.nome === 'carga' ? 'tiro' : chefe.ataque.nome;
+        return 'ocio';
+      };
+      const animarChefes = (dt) => {
+        const k = chaveAnim(), uma = k === 'dano' || k === 'derrota' || k === 'intro' || k === 'tiro';
+        if (animCortex) { animCortex.tocar(k, { uma }); animCortex.mixer.update(dt); }
+        if (animMecha) { animMecha.tocar(k, { uma }); animMecha.mixer.update(dt); }
+      };
+      corpo.position.set(chefe.pos.x, chefe.pos.y, chefe.pos.z);
+      const prancha = dadosChefe.prancha;
+      const matBomba = new THREE.MeshBasicMaterial({ color: 0x222222 }), matBombaFogo = new THREE.MeshBasicMaterial({ color: 0xff7a1a });
+      const bombasM = [], zonasM = [];
+      const geoEsf = new THREE.SphereGeometry(1, 14, 10);
+      const tiroM = new THREE.Mesh(geoEsf, new THREE.MeshBasicMaterial({ color: 0xff55ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+      tiroM.visible = false; cena.add(tiroM);
+      const miraM = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.0, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+      miraM.visible = false; cena.add(miraM);
+      const geoZona = new THREE.CircleGeometry(CHEFE.laser_raio_m, 20).rotateX(-Math.PI / 2);
+      const explosoesChefe = [];
+      const estadoChefe = () => ({ estado: chefe.estado, golpes: chefe.golpes, fase: chefe.fase, ataque: chefe.ataque?.nome ?? null, bombas: chefe.bombas.length, tiro: !!chefe.tiro, reinicios: chefe.reinicios || 0,
+        zonas: chefe.zonas.length, imune: +chefe.imune.toFixed(2), pos: [chefe.pos.x, chefe.pos.y, chefe.pos.z].map((v) => +v.toFixed(2)), centro: [centro.x, piso, centro.z], lancadas: chefe.contadores.bombasLancadas,
+        derrotado: chefe.estado === 'derrotado', anim: animCortex?.clipe ?? null, modelo_real: !!animCortex, mecha: mecha ? { anim: animMecha?.clipe ?? null } : null });
+      chefeCena = { chefe, estado: estadoChefe };
+      let somFaixa = 0;
+      const mostrarFaixa = (t, ms = 2500) => { faixaChefe.textContent = t; faixaChefe.style.opacity = '1'; clearTimeout(somFaixa); somFaixa = setTimeout(() => { faixaChefe.style.opacity = '0'; }, ms); };
+      const explodir = (x, y, z, grande = false) => { soltarParticulas(grande ? 13 : 1, { x, y, z }); };
+      let derrotaVista = false;
+      atualizarChefe = (dt) => {
+        const ev = passoChefe(chefe, { x: j.x, y: j.y, z: j.z, vx: j.vx, vz: j.vz, giro: j.giro > 0 || j.giros > girosChefe ? Math.max(j.giro, 0.05) : 0, morrendo: !!j.morrendo }, dt);
+        girosChefe = j.giros;
+        animarChefes(dt);
+        for (const e of ev) {
+          if (e.tipo === 'ferir') ferirJogador(j, e.causa || 'explosao');
+          else if (e.tipo === 'inicio') {   // a luta comeca: checkpoint na entrada da arena (as INVISIBLE_CHECKPOINT_CRATE ficam no centro)
+            const sp = spawnsPeca.bossarea;
+            if (sp) j.checkpoint = { x: sp.x, y: sp.y + 0.5, z: sp.z, guinada: sp.guinada };
+            mostrarFaixa('CORTEX');
+          } else if (e.tipo === 'explosao') explodir(e.x, e.y, e.z, true);
+          else if (e.tipo === 'bomba_rebatida') explodir(e.x, e.y, e.z);
+          else if (e.tipo === 'golpe') { mostrarFaixa(`GOLPE ${e.golpes}/${CHEFE.golpesParaVencer}`, 1500); explodir(chefe.pos.x, chefe.pos.y, chefe.pos.z, true); }
+          else if (e.tipo === 'derrotado') { mostrarFaixa('CHEFE DERROTADO', 6000); }
+          else if (e.tipo === 'reiniciada') { corpo.visible = true; if (prancha) prancha.visible = true; }
+        }
+        // corpo e prancha
+        const flutua = Math.sin(performance.now() / 400) * 0.15;
+        if (chefe.estado === 'derrotado') {
+          corpo.position.y -= 3 * dt; corpo.rotation.z += 4 * dt;
+          if (!derrotaVista && chefe.t > 0.1) { derrotaVista = true; explodir(chefe.pos.x, chefe.pos.y, chefe.pos.z, true); }
+          if (chefe.t > 2.5) { corpo.visible = false; if (prancha) prancha.visible = false; }
+        } else {
+          const piscar = chefe.imune > 0 && chefe.estado === 'dano' && Math.floor(chefe.t * 12) % 2 === 0;
+          corpo.visible = !(chefe.estado === 'dano' && chefe.t < 0.5) && !piscar;
+          corpo.position.set(chefe.pos.x, chefe.pos.y + flutua, chefe.pos.z);
+          corpo.rotation.y = chefe.olhar ?? 0;
+        }
+        if (prancha && chefe.estado !== 'derrotado') { prancha.visible = corpo.visible; prancha.position.set(chefe.pos.x, chefe.pos.y - 0.3 + flutua, chefe.pos.z); prancha.rotation.y = chefe.olhar ?? 0; }
+        // bombas
+        while (bombasM.length < chefe.bombas.length) { const mm = new THREE.Mesh(geoEsf, matBomba); mm.scale.setScalar(0.35); cena.add(mm); bombasM.push(mm); }
+        bombasM.forEach((mm, i) => {
+          const b = chefe.bombas[i];
+          mm.visible = !!b;
+          if (b) { mm.position.set(b.x, b.y, b.z); mm.material = b.estado === 'pousada' && Math.floor(b.t * 10) % 2 === 0 ? matBombaFogo : matBomba; }
+        });
+        // tiro carregado
+        tiroM.visible = !!chefe.tiro || (chefe.ataque?.nome === 'carga' && chefe.ataque.estagio === 0);
+        if (chefe.tiro) { tiroM.position.set(chefe.tiro.x, chefe.tiro.y, chefe.tiro.z); tiroM.scale.setScalar(0.55); tiroM.material.color.set(chefe.tiro.devolvido ? 0x55ffff : 0xff55ff); }
+        else if (tiroM.visible) { tiroM.position.set(chefe.pos.x, chefe.pos.y - 0.4, chefe.pos.z); tiroM.scale.setScalar(0.1 + 0.5 * Math.min(1, chefe.ataque.t / CHEFE.cargaTiro_s)); tiroM.material.color.set(0xff55ff); }
+        // laser: mira e zonas no chao
+        miraM.visible = !!chefe.mira;
+        if (chefe.mira) miraM.position.set(chefe.mira.x, piso + 0.45, chefe.mira.z);
+        while (zonasM.length < chefe.zonas.length) { const zm = new THREE.Mesh(geoZona, new THREE.MeshBasicMaterial({ color: 0xff3030, transparent: true, opacity: 0.4, depthWrite: false })); zm.renderOrder = 4; cena.add(zm); zonasM.push(zm); }
+        zonasM.forEach((zm, i) => {
+          const z = chefe.zonas[i];
+          zm.visible = !!z;
+          if (z) { zm.position.set(z.x, piso + 0.45, z.z); const armada = z.t >= CHEFE.laser_atraso_s; zm.material.opacity = armada ? 0.85 : 0.25; zm.material.color.set(armada ? 0xffe040 : 0xff3030); }
+        });
+        // HUD do chefe
+        const mostrar = chefe.estado !== 'espera' && chefe.estado !== 'derrotado';
+        hudChefe.style.display = mostrar ? 'block' : 'none';
+        if (mostrar) hudChefe.textContent = 'CORTEX ' + '■'.repeat(CHEFE.golpesParaVencer - chefe.golpes) + '□'.repeat(chefe.golpes) + '  FASE ' + (chefe.fase + 1);
+        estado({ chefe: estadoChefe() });
+      };
+      estado({ chefe: estadoChefe() });
+    }
+  }
+
   window.__CEW_TESTE = {
     // gancho de teste: so para posicionar sem depender de tempo (skill 10, passo 5)
+    rota: (para, o) => acharRota(mundo, { x: j.x, y: j.y, z: j.z }, para, o),
+    async mostrarObjeto(id, esc = 1) {   // depuracao: instancia o modelo de um objeto da bossarea 3 m a frente do Crash
+      const g = await modeloDoObjeto(dadosChefe.vinculos, id);
+      if (!g) return null;
+      g.position.set(j.x + Math.sin(j.guinada) * 3, j.y + 1.5, j.z + Math.cos(j.guinada) * 3); g.scale.setScalar(esc); cena.add(g);
+      const bx = new THREE.Box3().setFromObject(g); return { min: bx.min.toArray(), max: bx.max.toArray() };
+    },
+    chefe: () => chefeCena?.estado() ?? null,
+    chefeGolpe: () => (chefe ? golpeNoChefe(chefe) : false),
+    // gancho de teste: avanca so a simulacao do chefe em passos de 1/30 s (independe da taxa de quadros); girar(o) -> o Crash gira nesse passo
+    chefeAvancar(seg, girar) {
+      const f = girar ? new Function('o', `return (${girar})(o)`) : null;
+      for (let t = 0; t < seg && chefe; t += 1 / 30) {
+        const g0 = j.giro; if (f && f(window.__CEW_TESTE.chefeObjeto())) j.giro = Math.max(j.giro || 0, 0.3);
+        atualizarChefe(1 / 30); j.giro = g0;
+      }
+      return chefeCena?.estado() ?? null;
+    },
+    chefeObjeto: () => (chefe ? { tiro: chefe.tiro && { ...chefe.tiro }, bombas: chefe.bombas.map((b) => ({ ...b })), zonas: chefe.zonas.map((z) => ({ ...z })), mira: chefe.mira && { ...chefe.mira }, pos: { ...chefe.pos } } : null),
     posicionar(x, y, z) { Object.assign(j, { x, y, z, vx: 0, vy: 0, vz: 0, noChao: false }); },
     entrada(d) { entradaTeste = d ? { x: d.x, z: d.z } : null; },
     aku: () => ({ nivel: j.aku || 0, visivel: !!aku.m?.visible, modelo: !!aku.m, x: aku.pos.x, y: aku.pos.y, z: aku.pos.z, invencivel: j.invencivel || 0, absorvidos: aku.absorvidos }),
     darAku: (n = 1) => { if (darAku(j, n)) akuPegou(); return j.aku; },
+    encurtarInvencivel: (seg = 1) => { if ((j.invencivel || 0) > 0) j.invencivel = Math.min(j.invencivel, seg); return j.invencivel || 0; },   // teste da musica: nao esperar os 20 s
     checkpoint: () => ({ ...j.checkpoint, salvos: checkpointsSalvos, ordem: ordemCheckpoint, cena: !!cenaCheckpoint, voltaram: caixasVoltaram }),
     sombras: () => ({ total: sombras.length, crash: sombraCrash ? { partes: sombraCrash.partes.length, visiveis: sombraCrash.partes.filter((q) => q.mesh.visible).length,
       y: sombraCrash.partes[0]?.mesh.position.y ?? null, opacidade: sombraCrash.partes[0]?.mesh.material.opacity ?? null } : null,
@@ -1240,8 +1584,15 @@ async function iniciar() {
     caixasDoMaterial(id) { const out = []; cena.updateMatrixWorld(true); cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { const c = new THREE.Box3().setFromObject(o); out.push([o.name, ...c.min.toArray().map((v) => +v.toFixed(1)), ...c.max.toArray().map((v) => +v.toFixed(1))]); } }); return out; },
     ajustarMaterial(id, props) { let n = 0; cena.traverse((o) => { if (o.isMesh && o.material?.name === id) { if (props.mapa === null) { o.material.map = null; delete props.mapa; } Object.assign(o.material, props); o.material.needsUpdate = true; n++; } }); return n; },
     amostrarPixel(x, y) { renderer.render(cena, camera); const g = renderer.getContext(); const px = new Uint8Array(4); g.readPixels(x, g.drawingBufferHeight - y, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return [...px]; },
-    caixas: () => caixas.map((c) => ({ tipo: c.tipo, x: c.x, y: c.y, z: c.z, altura: c.altura, quebrada: c.quebrada, contagem: c.contagem })),
-    criaturas: () => criaturas.map((c) => ({ morta: !!c.morta, toque: c.ultimoToque || null, flags: c.inst?.flags ?? null, script: c.script, mov: c.mov, andou: c.andou || 0, pontos: c.pontos?.length || 0, animacoes: c.animacoes, historico: c.historico, nome: c.nome, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes, raio: c.raio, raioSair: c.raioSair, raioDoScript: c.raioDoScript, velPersegue: c.velPersegue, scriptReacao: c.scriptReacao })),
+    // desempenho: contadores do renderer do ultimo quadro (chamadas de desenho, triangulos) + recursos vivos
+    renderInfo: () => ({ chamadas: renderer.info.render.calls, triangulos: renderer.info.render.triangles, geometrias: renderer.info.memory.geometries, texturas: renderer.info.memory.textures, programas: renderer.info.programs?.length || 0, objetos: (() => { let n = 0; cena.traverse(() => n++); return n; })() }),
+    objetos: (re) => objetosCena.filter((o) => new RegExp(re, 'i').test(o.nome || '')).map((o) => { o.m.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o.m); return { nome: o.nome, peca: o.peca, id: o.id, x: o.m.position.x, y: o.m.position.y, z: o.m.position.z, tam: b.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(2)), visivel: o.m.visible }; }),
+    plataformaEmCima() { const q = mecs.find((m) => m.tipo === 'plataforma'); if (!q) return null; q.dy = q.subida; q.y = q.y0 + q.subida; q.estado = 'em_cima'; return { x: q.x, y: q.y, z: q.z }; },   // gancho de teste: pula a espera da subida
+    mecanismos: () => mecs.map((q) => ({ tipo: q.tipo, x: q.x, y: q.y, z: q.z, estado: q.estado, dy: q.dy, ang: q.ang, morta: q.morta, batidas: q.batidas, mordidas: q.mordidas, tiros: q.tiros })),
+    coletaveis: () => ({ gemas: itens.filter((it) => it.tipo === 'gema').map((it) => ({ x: it.m.position.x, y: it.m.position.y, z: it.m.position.z, pego: it.pego })), vidas: itens.filter((it) => it.tipo === 'vida').length }),
+    eventosMecanismos: () => ({ ...eventosMec, detonacoes, bolas: bolasMec.length, coletaveis: { ...coletaveisPegos } }),
+    caixas: () => caixas.map((c) => ({ tipo: c.tipo, x: c.x, y: c.y, z: c.z, altura: c.altura, quebrada: c.quebrada, contagem: c.contagem, chave: c.chave, liga: c.liga, usada: !!c.usada, janela: c.janela ?? null })),
+    criaturas: () => criaturas.map((c) => ({ morta: !!c.morta, toque: c.ultimoToque || null, flags: c.inst?.flags ?? null, script: c.script, mov: c.mov, andou: c.andou || 0, pontos: c.pontos?.length || 0, animacoes: c.animacoes, historico: c.historico, nome: c.nome, navPts: c.navPts?.length || 0, navRotas: c.navRotas || 0, x: c.m.position.x, y: c.m.position.y, z: c.m.position.z, modo: c.modo, clipes: c.clipes, golpes: c.golpes, raio: c.raio, raioSair: c.raioSair, raioDoScript: c.raioDoScript, velPersegue: c.velPersegue, scriptReacao: c.scriptReacao })),
   };
 
   let ultimo = performance.now();
@@ -1252,9 +1603,11 @@ async function iniciar() {
       animar(dtQuadro);
       rolarTexturas(dtQuadro);
       atualizarCriaturas(dtQuadro);
+      atualizarChefe(dtQuadro);
       atualizarParticulas(dtQuadro);
       atualizarSombras();
       atualizarAku(dtQuadro);
+      atualizarMecanismos();
       atualizarCheckpoint(dtQuadro);
       if (morriaAntes && !j.morrendo) aoReaparecer();
       morriaAntes = !!j.morrendo;
@@ -1267,15 +1620,17 @@ async function iniciar() {
     for (const it of itens) if (!it.pego && it.gira) it.m.rotation.y += 0.03;   // so a fruta gira; caixa fica parada
     posicionarCamera(true, dtQuadro || 1 / 60);
     ceu.position.copy(camera.position);
+    visual.atualizar();
     renderer.render(cena, camera);
     // cada morte (queda, superficie mortal, dano sem Aku Aku) custa uma vida
     if ((j.mortes || 0) > mortesVistas) { placar.vidas = Math.max(0, placar.vidas - (j.mortes - mortesVistas)); mortesVistas = j.mortes; }
+    musicaJogo.atualizar(j, { chefe: !!chefeCena && !['espera', 'derrotado'].includes(chefeCena.chefe.estado), invencivel: (j.invencivel || 0) > 0 });
     som.pausar(pausado || !!ui.tela);
     ui.hud(placar);
     $('pontos').textContent = String(pontos);
     $('estadoJogador').textContent = pausado ? 'pausado' : j.estado;
     const tela = ui.tela === 'telaTitulo' ? 'titulo' : ui.tela ? 'pausa' : 'jogo';
-    estado({ tela, jogador: resumoJogador(j), pontuacao: pontos, hud: { ...placar, aku: j.aku || 0, explosoes: explosoesTotal }, som: som.resumo(), particulas: { emissoes: statsP.emissoes, vivas: vivas.length, ultimas: statsP.sistemas.slice(-6) } });
+    estado({ tela, jogador: resumoJogador(j), pontuacao: pontos, hud: { ...placar, aku: j.aku || 0, explosoes: explosoesTotal }, som: som.resumo(), musica: musicaJogo.resumo(), particulas: { emissoes: statsP.emissoes, vivas: vivas.length, ultimas: statsP.sistemas.slice(-6) } });
     requestAnimationFrame(quadro);
   };
 
@@ -1288,10 +1643,12 @@ async function iniciar() {
   estado({ tela: ui.tela === 'telaTitulo' ? 'titulo' : 'jogo', jogador: resumoJogador(j), pontuacao: 0, itens_total: itens.length, hud: { ...placar } });
   requestAnimationFrame(quadro);
   estado({ colisao: { triangulos: mundo.triangulos } });
+  carga.esconder();
   pronto(`${malhas.length} malhas, ${mundo.triangulos} triangulos, ${instanciadas} entidades`);
 }
 
 iniciar().catch((e) => {
   console.error(e);
   status('erro: ' + e.message);
+  if ($('cargaTexto')) $('cargaTexto').textContent = 'Erro ao carregar: ' + e.message;
 });

@@ -1,6 +1,7 @@
 {
   "nome": "marco-navegacao",
   "assets": [
+    "assets/audio/027_musica-1d102968.ogg",
     "assets/mapas/alwayson-cena-318beba2.glb",
     "assets/mapas/beach-cena-2fbedf60.glb",
     "assets/mapas/bossarea-cena-5e3b6105.glb",
@@ -461,6 +462,7 @@
     "dados/materiais/hubd.json",
     "dados/materiais/pier.json",
     "dados/materiais/totemex.json",
+    "dados/musica.json",
     "dados/objetos/beach.json",
     "dados/objetos/bossarea.json",
     "dados/objetos/docent.json",

@@ -7,7 +7,7 @@ import { observar, abrir, estado } from './cew_helpers.js';
 test('Crash correndo contra uma parede real da praia nao atravessa', async ({ page }) => {
   test.setTimeout(120_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   await page.locator('canvas').first().click({ position: { x: 5, y: 5 } });
   const alvo = await page.evaluate(() => window.__CEW_TESTE.acharParede());
   expect(alvo, 'nenhuma parede perto do Crash').not.toBeNull();

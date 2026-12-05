@@ -38,6 +38,8 @@ Estrutura (little-endian), detalhes em especificacoes/tt.twinsanity.rm2.md:
   .sm2 (cenario): mesma arvore com os graficos na secao 6 e os modelos rigidos em graficos/6 (cabecalho 0x104).
     As instancias da secao 0 tambem apontam para modelos especiais (graficos/7, niveis de detalhe): v1.6 troca o id
     especial pelo modelo rigido mais detalhado (antes essas instancias se perdiam: a maior parte do cenario).
+  v1.8: a skin de um OGI e lida pelo cabecalho (esqueleto.ids_skin_blend); com modelos rigidos o id fica desalinhado e a
+    varredura alinhada nao achava (Cortex 594/OGI 84, Mecha 626/OGI 465 sem esqueleto nem clipes).
 """
 
 from __future__ import annotations
@@ -630,6 +632,12 @@ def esqueletos_das_skins(topo: dict[int, bytes], skins: set[int]) -> dict[int, t
         return {}
     skin_ogis: dict[int, list[int]] = {}
     for gid, x in ogis.items():
+        # v1.8: id da skin pelo cabecalho do OGI (fica DESALINHADO quando ha modelos rigidos: n bytes de junta antes
+        # dos ids - Cortex OGI 84 skin 0x90395822 em 9050, Mecha OGI 465 skin 0xea5514b2); varredura alinhada e o reserva
+        sk, _bl = esq.ids_skin_blend(x)
+        if sk in skins:
+            skin_ogis.setdefault(sk, []).append(gid)
+            continue
         for o in range(0, len(x) - 3, 4):
             u = int.from_bytes(x[o : o + 4], "little")
             if u in skins:

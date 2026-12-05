@@ -6,7 +6,7 @@ import { observar, abrir, esperarEstado, semCaixaEmCima } from './cew_helpers.js
 test('particulas: giro e caixa quebrada soltam os sistemas dos scripts', async ({ page }) => {
   test.setTimeout(90_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   await page.locator('canvas').first().click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('KeyX');
   const e1 = await esperarEstado(page, (s) => (s.particulas?.ultimas || []).includes('CRASH_SPIN1'), 15_000);

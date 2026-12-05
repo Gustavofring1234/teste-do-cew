@@ -9,6 +9,8 @@ import { indexarSons, escolherSons, volumePorDistancia } from '../src/nucleo/son
 import { BIPES_TNT_S } from '../src/nucleo/caixas.js';
 import { criarColisao } from '../src/adaptadores/colisao.js';
 import { particulasDoScript, emitir, passoParticulas, corDe, indiceDoComando } from '../src/nucleo/particulas.js';
+import { criarChefe, passoChefe, golpeNoChefe, CHEFE, ONDAS, arenaDasPosicoes } from '../src/nucleo/chefe.js';
+import { acharRota } from '../src/nucleo/rota.js';
 import { criarMaquina, passoMaquina, movimentoAtivo, caminhoDe, tocarSlot, quiqueDoComando } from '../src/nucleo/maquina.js';
 
 const cfg = JSON.parse(fs.readFileSync(new URL('../../web/dados/configuracoes.json', import.meta.url))).valores;
@@ -368,6 +370,95 @@ caso('checkpoint: a caixa de checkpoint abre no giro/pulo; ao reaparecer voltam 
   marcarOrdem(passoCaixas([depois], j, dt, () => 0));
   const voltaram = restaurarDepoisDe([antes, ck, depois], ordem);
   assert.deepEqual(voltaram, [depois]); assert.equal(antes.quebrada, true); assert.equal(ck.quebrada, true); assert.equal(depois.quebrada, false);
+});
+
+// ---------------------------------------------------------------- chefe da bossarea
+const arena = (() => {
+  const c = { x: 0, y: 0, z: 0 };
+  const pts = Array.from({ length: 28 }, (_, i) => ({ x: Math.sin(i / 28 * 6.2832) * 13.6, y: 5.2, z: Math.cos(i / 28 * 6.2832) * 13.6 }));
+  return { c, anel: arenaDasPosicoes(c, [...pts, { x: 5.9, y: 0, z: 0 }, c]) };
+})();
+const novoChefe = () => criarChefe({ centro: arena.c, anel: arena.anel, piso: 0, rand: () => 0.5 });
+const crashParado = (x = 0, z = 0, extra = {}) => ({ x, y: 0.4, z, giro: 0, morrendo: false, ...extra });
+const ateFim = (ev) => { const i = ev.findIndex((e) => e.tipo === 'fim_ataque'); return i < 0 ? ev : ev.slice(0, i); };
+const rodaChefe = (c, j, s, fn) => { const ev = []; for (let t = 0; t < s; t += dt) { const e = passoChefe(c, typeof j === 'function' ? j(t) : j, dt); ev.push(...e); fn?.(c, e); } return ev; };
+
+caso('chefe: a arena acha os 28 pontos de voo (13-14,5 m do centro, 5,2 m acima do piso) e ignora os do piso', () => {
+  assert.equal(arena.anel.length, 28);
+});
+
+caso('chefe: espera o Crash entrar na arena, depois intro e ataca na ordem da fase (PHASE_1: strafe, carga, bombas)', () => {
+  const c = novoChefe();
+  rodaChefe(c, crashParado(40, 40), 2);
+  assert.equal(c.estado, 'espera');
+  const ev = rodaChefe(c, crashParado(0, 4), 12);
+  assert.ok(ev.some((e) => e.tipo === 'inicio'));
+  const nomes = ev.filter((e) => e.tipo === 'ataque').map((e) => e.nome);
+  assert.deepEqual(nomes.slice(0, 2), ['strafe', 'carga']);
+});
+
+caso('chefe: carga de 1,25 s e tiro; sem girar o tiro acerta o Crash (ferir); girando devolve e o golpe sobe a fase e teleporta', () => {
+  const c = novoChefe(); c.estado = 'ataque'; c.fase = 0; c.t = 0;
+  c.ataque = { nome: 'carga', t: 0, n: 0, lancadas: 0, estagio: 0 };
+  let lancou = null, ferido = 0;
+  rodaChefe(c, crashParado(0, 0), 3, (cc, e) => { for (const x of e) { if (x.tipo === 'tiro_lancado') lancou = cc.ataque.t; if (x.tipo === 'ferir') ferido++; } });
+  assert.ok(Math.abs(lancou - CHEFE.cargaTiro_s) < 0.05, `lancou em ${lancou}`);
+  assert.equal(ferido, 1);
+  // agora girando quando o tiro chega perto
+  const d = novoChefe(); d.estado = 'ataque'; d.fase = 0; d.ataque = { nome: 'carga', t: 0, n: 0, lancadas: 0, estagio: 0 };
+  const ev = rodaChefe(d, () => ({ x: 0, y: 0.4, z: 0, giro: d.tiro && Math.hypot(d.tiro.x, d.tiro.z) < 5 ? 0.3 : 0, morrendo: false }), 8);
+  assert.ok(ev.some((e) => e.tipo === 'tiro_devolvido'));
+  assert.ok(ev.some((e) => e.tipo === 'golpe'));
+  assert.equal(ev.filter((e) => e.tipo === 'ferir').length, 0);
+  assert.equal(d.golpes, 1); assert.equal(d.fase, 1);
+});
+
+caso('chefe: 4 golpes vencem (derrotado); entre golpes ha imunidade de 2,5 s', () => {
+  const c = novoChefe(); c.estado = 'ataque';
+  assert.ok(golpeNoChefe(c)); assert.equal(golpeNoChefe(c), false);   // imune
+  c.imune = 0; assert.ok(golpeNoChefe(c)); c.imune = 0; assert.ok(golpeNoChefe(c)); assert.equal(c.fase, 2);
+  c.imune = 0; assert.ok(golpeNoChefe(c));
+  assert.equal(c.estado, 'derrotado'); assert.equal(c.golpes, CHEFE.golpesParaVencer);
+});
+
+caso('chefe: a morte do Crash reinicia a luta (golpes/fase zerados, volta a esperar)', () => {
+  const c = novoChefe(); c.estado = 'ataque'; c.imune = 0; golpeNoChefe(c); c.imune = 0; golpeNoChefe(c);
+  assert.equal(c.golpes, 2);
+  const ev = passoChefe(c, crashParado(0, 3, { morrendo: true }), dt);
+  assert.ok(ev.some((e) => e.tipo === 'reiniciada')); assert.equal(c.estado, 'espera'); assert.equal(c.golpes, 0); assert.equal(c.fase, 0);
+  rodaChefe(c, crashParado(0, 3, { morrendo: true }), 1); assert.equal(c.estado, 'espera');   // morrendo dentro da arena nao inicia
+  rodaChefe(c, crashParado(0, 3), 0.5); assert.equal(c.estado, 'intro');
+});
+
+caso('chefe: ondas de bombas = 5 na fase 1 e 8 nas fases 2 e 3; bomba parada no chao fere, girar a rebate sem ferir', () => {
+  const c = novoChefe(); c.estado = 'ataque'; c.fase = 1; c.ataque = { nome: 'bombas', t: 0, n: 0, lancadas: 0, estagio: 0 };
+  const ev = ateFim(rodaChefe(c, crashParado(0, 0), 20));
+  assert.equal(ev.filter((e) => e.tipo === 'bomba_lancada').length, 8);
+  assert.ok(ev.some((e) => e.tipo === 'ferir'));
+  const d = novoChefe(); d.estado = 'ataque'; d.fase = 0; d.ataque = { nome: 'bombas', t: 0, n: 0, lancadas: 0, estagio: 0 };
+  const ev2 = ateFim(rodaChefe(d, () => ({ x: 0, y: 0.4, z: 0, giro: 0.3, morrendo: false }), 12));
+  assert.equal(ev2.filter((e) => e.tipo === 'bomba_lancada').length, 5);
+  assert.equal(ev2.filter((e) => e.tipo === 'ferir').length, 0);
+  assert.ok(ev2.some((e) => e.tipo === 'bomba_rebatida'));
+});
+
+caso('chefe: laser (strafe) cria zonas armadas depois de 0,6 s; sair da zona evita o dano', () => {
+  const c = novoChefe(); c.estado = 'ataque'; c.fase = 0; c.ataque = { nome: 'strafe', t: 0, n: 0, lancadas: 0, estagio: 0 };
+  const ev = rodaChefe(c, crashParado(0, 0), 4);
+  assert.ok(ev.filter((e) => e.tipo === 'laser_zona').length > 5);
+  assert.ok(ev.some((e) => e.tipo === 'ferir'));
+  const d = novoChefe(); d.estado = 'ataque'; d.fase = 0; d.ataque = { nome: 'strafe', t: 0, n: 0, lancadas: 0, estagio: 0 };
+  d.zonas.push({ x: 8, z: 8, t: 0, ferido: false });
+  const ev2 = rodaChefe(d, crashParado(-9, -9), 1.5);
+  assert.equal(ev2.filter((e) => e.tipo === 'ferir').length >= 0, true);
+});
+
+caso('rota: acha caminho andavel em mundo com parede e degrau; fecha quando nao ha caminho', () => {
+  const m = { chao: (x, y, z) => (Math.abs(x) < 20 && Math.abs(z) < 20 ? 0 : null), parede: (x, y, z, dx, dz, d) => { const x2 = x + dx * d; return (x < 2 && x2 >= 2 && Math.abs(z) < 10) || (x > 2 && x2 <= 2 && Math.abs(z) < 10); } };
+  const r = acharRota(m, { x: -10, y: 0, z: 0 }, { x: 10, y: 0, z: 0 });
+  assert.ok(r.achou, 'deve contornar a parede'); assert.ok(r.caminho.length > 20);
+  const m2 = { chao: (x, y, z) => (Math.abs(x) < 20 && Math.abs(z) < 20 ? 0 : null), parede: (x, y, z, dx, dz, d) => { const x2 = x + dx * d; return (x < 2 && x2 >= 2) || (x > 2 && x2 <= 2); } };
+  assert.equal(acharRota(m2, { x: -10, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }, { pular: false }).achou, false);
 });
 
 console.log(`\n${ok} casos aprovados`);

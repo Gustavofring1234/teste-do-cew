@@ -7,7 +7,7 @@ import { observar, abrir, estado, esperarEstado } from './cew_helpers.js';
 test('tocar superficie mortal mata, toca a morte e volta ao checkpoint', async ({ page }) => {
   test.setTimeout(90_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   const antes = await estado(page);
   expect(antes.colisao_fonte.mortais).toEqual(expect.arrayContaining([23]));
   expect(antes.colisao_fonte.triangulos_mortais).toBeGreaterThan(100);
@@ -35,7 +35,7 @@ for (const [causa, esperado] of [['criatura', /morte_generico:anim_14/], ['explo
   test(`morte por ${causa} toca a cena propria`, async ({ page }) => {
     test.setTimeout(60_000);
     const obs = observar(page);
-    await abrir(page, '/jogo.html');
+    await abrir(page, '/jogo.html?fase=beach');
     expect(await page.evaluate((c) => window.__CEW_TESTE.ferir(c), causa)).toBe(true);
     const e = await esperarEstado(page, (s) => s.jogador?.morrendo?.fase === 'subida', 15_000);
     expect(e.jogador.causaMorte).toBe(causa);
@@ -49,7 +49,7 @@ for (const [causa, esperado] of [['criatura', /morte_generico:anim_14/], ['explo
 test('apos reaparecer volta ao ocioso e anda (nao fica deitado)', async ({ page }) => {
   test.setTimeout(90_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   expect(await page.evaluate(() => window.__CEW_TESTE.ferir('criatura'))).toBe(true);
   await esperarEstado(page, (s) => s.jogador?.morrendo?.fase === 'subida', 15_000);
   await esperarEstado(page, (s) => !s.jogador?.morrendo && s.jogador?.mortes === 1, 15_000);

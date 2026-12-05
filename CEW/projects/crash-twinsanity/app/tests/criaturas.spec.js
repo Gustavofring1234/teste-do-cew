@@ -10,7 +10,7 @@ const criatura = (page, i) => page.evaluate((k) => window.__CEW_TESTE.criaturas(
 test('criatura reage ao Crash, persegue, fere e leva o giro', async ({ page }) => {
   test.setTimeout(150_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   const lista = await page.evaluate(() => window.__CEW_TESTE.criaturas());
   // dados do caranguejo (raio 5 m do !517 de COM_GLOBAL_CRAB_ROAM, 2,8 m/s do ATTACK). Pela maquina de estados o caranguejo
   // da praia (int0 0) fica em IDLE depois do INIT (SetCounter 0 = 1 -> START estado 1 -> IDLE): quem reage ao Crash na praia

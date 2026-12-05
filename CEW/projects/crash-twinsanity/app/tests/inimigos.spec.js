@@ -10,7 +10,7 @@ const criaturas = (page) => page.evaluate(() => window.__CEW_TESTE.criaturas());
 test('criaturas andam pelos scripts; a revoada segue o caminho ligado', async ({ page }) => {
   test.setTimeout(90_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   await page.waitForFunction(() => window.__CEW_TESTE.criaturas().filter((c) => c.andou > 0.5).length >= 3, null, { timeout: 40_000 });
   const lista = await criaturas(page);
   expect(lista.filter((c) => c.script).length).toBeGreaterThan(10);
@@ -21,7 +21,7 @@ test('criaturas andam pelos scripts; a revoada segue o caminho ligado', async ({
 test('girar no caranguejo o mata (some e nao fere); a minhoca nao morre e lanca o Crash', async ({ page }) => {
   test.setTimeout(150_000);
   const obs = observar(page);
-  await abrir(page, '/jogo.html');
+  await abrir(page, '/jogo.html?fase=beach');
   const lista = await criaturas(page);
   const iC = lista.findIndex((c) => /CRAB/.test(c.nome || ''));
   const iM = lista.findIndex((c) => /EARTH_WORM/.test(c.nome || ''));
